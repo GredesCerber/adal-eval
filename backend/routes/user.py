@@ -36,7 +36,7 @@ from ..schemas import (
     UserSelfUpdate,
 )
 from ..security import create_user_token, hash_password, verify_password
-from ..services import clamp_score, evaluation_to_dict, get_stats_for_target, safe_cell, visible_to
+from ..services import clamp_score, evaluation_to_dict, get_stats_for_target, safe_cell, shares_event_with, visible_to
 
 
 router = APIRouter(prefix="/api", tags=["user"])
@@ -410,7 +410,8 @@ def list_students(
     q: Optional[str] = Query(default=None, description="search by nickname/full name"),
     group: Optional[str] = None,
 ):
-    query = db.query(User).filter(User.is_active.is_(True), User.id != current.id)
+    """People who take part in an event together with the caller."""
+    query = db.query(User).filter(User.is_active.is_(True), User.id != current.id, shares_event_with(current.id))
     if group:
         group_clean = group.replace(" ", "")
         query = query.filter(func.replace(User.group, " ", "").ilike(f"%{group_clean}%"))
@@ -485,6 +486,9 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
         _require_rater(db, event_id, current)
         if not _is_participant(db, event_id, target_id):
             raise fail("not_a_participant")
+    elif not db.query(User.id).filter(User.id == target_id, shares_event_with(current.id)).first():
+        # The same answer as for a missing account: a rating would show whose number this is.
+        raise fail("student_not_found")
 
     # Without an event only global criteria apply, so event scores cannot be touched.
     criteria_q = db.query(Criterion).filter(Criterion.active.is_(True), Criterion.event_id == event_id)

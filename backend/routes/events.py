@@ -163,12 +163,14 @@ def leave_event(
 def get_event_participants(
     event_id: int,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current: User = Depends(get_current_user),
 ):
-    """Получить список участников события."""
+    """The participant list, for participants of the event."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
         raise fail("event_not_found")
+    if not db.query(EventParticipant.id).filter_by(event_id=event_id, user_id=current.id).first():
+        raise fail("join_first")
     
     participants = db.query(EventParticipant).filter(
         EventParticipant.event_id == event_id

@@ -1,12 +1,12 @@
 # Status
 
-Updated: 2026-12-22.
+Updated: 2026-12-23.
 
 ## Goal
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-PR #2 (languages, UI, results by account, sign-in limit, score visibility) is merged. Branch `feat/event-join-code`: joining an event by a code, in a draft pull request. Nothing was deployed.
+PR #2 (languages, UI, results by account, sign-in limit, score visibility) and PR #3 (join codes) are merged. Branch `fix/limit-student-data-access`: names and ratings only for people who share an event, ratings stay closed on upgrade, the demo script refuses a database with data. Waits for the owner's review. Nothing was deployed.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -33,7 +33,9 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 ## Decisions
 - 2026-12-22: tokens carry the user id plus a fingerprint of the password hash (no schema change).
 - 2026-12-22: results, details and exports follow account ids; a name typed for someone without an account is its own row.
-- 2026-12-22: ratings of a new event are visible to its participants only; existing events keep showing them to everyone signed in (column `events.ratings_public`).
+- 2026-12-22: ratings of a new event are visible to its participants only (column `events.ratings_public`).
+- 2026-12-23: the same for existing events after an upgrade (before: open to everyone signed in). Events the 2026-12-22 version opened by itself are closed at start unless the audit log shows the administrator opening them.
+- 2026-12-23: `/api/students` and participant lists are for people who share an event; a rating without an event is for its rater and target, and making one needs a shared event.
 - 2026-12-22: sign-in limit in memory, 10 per account and address and 100 per address in 15 minutes; `X-Forwarded-For` only from `TRUSTED_PROXIES`.
 - 2026-12-22: API errors are codes translated in the browser; Kazakh uses numeric date and number formats because browsers often lack Kazakh data.
 - 2026-12-22: MIT license, copyright GredesCerber.
@@ -42,7 +44,8 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
-- Back up the database first: one column is added at start.
+- Back up the database first: columns are added at start, and ratings of older events become visible to participants only.
+- Give active events without a join code one in the admin panel.
 - Start Uvicorn with `--no-proxy-headers`; behind a proxy set `TRUSTED_PROXIES`.
 - `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list, then `--apply --ids ...` (or `--all`).
 - All users have to sign in again if the server is older than PR #1.
@@ -50,5 +53,6 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the join code pull request.
-2. A native speaker reads `frontend/i18n/kk.json`.
+1. Owner reviews the data access pull request.
+2. Owner decides on join codes for events created before the codes and on the sign-up rules.
+3. A native speaker reads `frontend/i18n/kk.json`.

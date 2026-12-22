@@ -132,3 +132,32 @@ def test_a_late_code_suggestion_does_not_change_another_event(tmp_path):
         return qs('#eCode').value;
     """)
     assert value == "KEEP99"
+
+
+def test_results_tell_a_student_without_events_to_join_one(tmp_path):
+    html = run_js(tmp_path, "app.js", """
+        me = { id: 1 };
+        events = [{ id: 1, name: 'Not mine', is_active: true, is_joined: false }];
+        await loadResults();
+        return qs('#resultsBody').innerHTML;
+    """)
+    assert "Join one on the Events tab" in html
+
+
+def test_losing_access_clears_the_list_and_refreshes_the_events(tmp_path):
+    seen = run_js(tmp_path, "app.js", """
+        me = { id: 1 };
+        currentEvent = { id: 1 };
+        events = [{ id: 1, name: 'Mine', is_active: true, is_joined: true }];
+        qs('#studentsBody').innerHTML = '<tr><td>Other Example</td></tr>';
+        api = async (path) => {
+          if (path.includes('/participants')) throw Object.assign(new Error('Join the event first'), { code: 'join_first' });
+          return [{ id: 1, name: 'Mine', is_active: true, is_joined: false, participants_count: 1 }];
+        };
+        await loadStudents();
+        return { list: qs('#studentsBody').innerHTML, hint: qs('#evalNotActive').style.display,
+                 content: qs('#evalContent').style.display, status: qs('#evalStatus').textContent };
+    """)
+    assert "Other Example" not in seen["list"]
+    assert (seen["hint"], seen["content"]) == ("", "none")
+    assert seen["status"] == "Join the event first"

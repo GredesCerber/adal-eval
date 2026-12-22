@@ -5,7 +5,7 @@ Peer-assessment platform for students: events, criteria, scores, results, admin 
 ## Run and test
 - Python 3.12+ (checked on 3.12 and 3.15). `python -m venv .venv`, activate, `pip install -r requirements-dev.txt`.
 - Settings come from environment variables or `.env` (see `.env.example` and `backend/config.py`). `JWT_SECRET`, `ADMIN_LOGIN`, `ADMIN_PASSWORD` are required.
-- `python scripts/init_db.py` loads demo data; `python -m uvicorn backend.main:app --reload` serves http://127.0.0.1:8000 (run from the repository root).
+- `python scripts/init_db.py` loads demo data into an empty database (`--demo` for one that has data); `python -m uvicorn backend.main:app --reload` serves http://127.0.0.1:8000 (run from the repository root).
 - `python -m pytest` runs everything on a temporary database. The frontend tests need Node.js and are skipped without it.
 
 ## Layout
@@ -19,6 +19,7 @@ Peer-assessment platform for students: events, criteria, scores, results, admin 
 - Interface text lives in `frontend/i18n/{en,ru,kk}.json` (no hard-coded text; `tests/test_i18n.py` checks); API errors are codes in `backend/errors.py`. README exists in English and Russian with a switch at the top. Everything on GitHub is in English.
 - Conventional Commits; branches and pull requests, no direct pushes to `main`.
 - Every bug fix gets a regression test.
+- Students read names and ratings only of events they share: use `visible_to` and `shares_event_with` from `backend/services.py` in every new student route (`tests/test_access.py`).
 - Times are stored and sent as naive UTC.
 - Never commit `.env` or database files.
 
