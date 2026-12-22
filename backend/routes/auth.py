@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import User
 from ..schemas import LoginRequest, RegisterRequest, TokenResponse
-from ..security import create_access_token, hash_password, verify_password
+from ..security import create_user_token, hash_password, verify_password
 
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
@@ -40,5 +40,5 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if not verify_password(payload.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин или пароль")
 
-    token = create_access_token(subject=user.nickname)
+    token = create_user_token(user_id=user.id, password_hash=user.password_hash)
     return TokenResponse(access_token=token)

@@ -394,7 +394,10 @@ def admin_create_event_criterion(
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
         raise HTTPException(status_code=404, detail="Событие не найдено")
-    
+    duplicate = db.query(Criterion).filter(Criterion.event_id == event_id, Criterion.name == payload.name.strip()).first()
+    if duplicate:
+        raise HTTPException(status_code=400, detail="Критерий с таким названием уже существует в этом событии")
+
     criterion = Criterion(
         event_id=event_id,
         name=payload.name.strip(),

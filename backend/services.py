@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from typing import Optional
 
+from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from sqlalchemy.orm import Session, joinedload
 
 from .anomalies import Stat, compute_stat, zscore
@@ -16,6 +18,18 @@ def clamp_score(value: float, *, max_score: float) -> float:
     if value > max_score:
         return float(max_score)
     return float(value)
+
+
+def safe_cell(value):
+    """Stops spreadsheet programs from running user text as a formula."""
+    if not isinstance(value, str):
+        return value
+    value = ILLEGAL_CHARACTERS_RE.sub("", value)  # openpyxl refuses these
+    # Also after a separator: a spreadsheet may split the cell there.
+    value = re.sub(r"([;\t\r\n])(?=[=+\-@])", r"\1'", value)
+    if value.startswith(("=", "+", "-", "@", "\t", "\r")):
+        return "'" + value
+    return value
 
 
 def get_stats_for_target(db: Session, *, target_id: int, include_inactive: bool = False) -> dict[int, Stat]:
