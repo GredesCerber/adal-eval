@@ -26,6 +26,8 @@ class EventCreate(BaseModel):
     description: str = Field(default="", max_length=2000)
     is_active: bool = True
     ratings_public: bool = False
+    # Left out: a random code. Empty: anyone may join.
+    join_code: Optional[str] = Field(default=None, max_length=32)
 
 
 class EventUpdate(BaseModel):
@@ -33,6 +35,15 @@ class EventUpdate(BaseModel):
     description: Optional[str] = Field(default=None, max_length=2000)
     is_active: Optional[bool] = None
     ratings_public: Optional[bool] = None
+    join_code: Optional[str] = Field(default=None, max_length=32)  # left out: unchanged; empty: removed
+
+
+class JoinRequest(BaseModel):
+    code: str = Field(default="", max_length=64)
+
+
+class ParticipantAdd(BaseModel):
+    user_id: int = Field(ge=1, le=10**12)
 
 
 class EventPublic(BaseModel):
@@ -52,6 +63,7 @@ class EventWithParticipation(BaseModel):
     description: str
     is_active: bool
     is_joined: bool  # Прикреплён ли текущий пользователь
+    needs_code: bool = False
     participants_count: int  # Количество участников
     created_at: dt.datetime
 

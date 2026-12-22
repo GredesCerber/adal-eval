@@ -314,6 +314,8 @@ let editingEventId = null;
 
 function openEventModal(id = null) {
   editingEventId = id;
+  codeVersion += 1;
+  codeChosen = false;
   qs('#eTitle').textContent = t(id ? 'admin.editEvent' : 'admin.newEvent');
   setStatus(qs('#eStatus'), '');
   
@@ -323,11 +325,14 @@ function openEventModal(id = null) {
     qs('#eDesc').value = e?.description || '';
     qs('#eActive').checked = e?.is_active ?? true;
     qs('#ePublic').checked = e?.ratings_public ?? false;
+    qs('#eCode').value = e?.join_code || '';
   } else {
     qs('#eName').value = '';
     qs('#eDesc').value = '';
     qs('#eActive').checked = true;
     qs('#ePublic').checked = false;
+    qs('#eCode').value = '';
+    suggestCode();
   }
   openModal('eventModal');
 }
@@ -342,9 +347,12 @@ async function saveEvent(event) {
       name: qs('#eName').value.trim(),
       description: qs('#eDesc').value.trim(),
       is_active: qs('#eActive').checked,
-      ratings_public: qs('#ePublic').checked
+      ratings_public: qs('#ePublic').checked,
+      join_code: qs('#eCode').value
     };
 
+    // No suggestion arrived and nobody cleared the field: let the server make the code.
+    if (!editingEventId && !body.join_code && !codeChosen) delete body.join_code;
     if (editingEventId) {
       await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body });
     } else {
@@ -354,8 +362,31 @@ async function saveEvent(event) {
     toast(t('common.saved'), 'success');
     await loadEvents();
   } catch (e) {
-    showError(status, e);
+    showError(status, e, { join_code_invalid: qs('#eCode') });
   }
+}
+
+let codeVersion = 0;      // changes with every opened form and every edit of the field
+let codeChosen = false;   // the administrator typed, erased or removed the code
+
+async function suggestCode() {
+  const version = codeVersion;
+  try {
+    const res = await adminReq('/api/admin/events/new-join-code');
+    if (version === codeVersion) qs('#eCode').value = res.join_code;
+  } catch (e) {
+    if (version === codeVersion) setStatus(qs('#eStatus'), e.message, true);
+  }
+}
+
+function codeEdited() {
+  codeVersion += 1;
+  codeChosen = true;
+}
+
+function removeCode() {
+  codeEdited();
+  qs('#eCode').value = '';
 }
 
 async function deleteEvent(id) {
@@ -995,6 +1026,9 @@ function bindUi() {
   });
   qs('#addEvent').addEventListener('click', () => openEventModal());
   qs('#eventForm').addEventListener('submit', saveEvent);
+  qs('#eCodeNew').addEventListener('click', suggestCode);
+  qs('#eCodeRemove').addEventListener('click', removeCode);
+  qs('#eCode').addEventListener('input', codeEdited);
   qs('#eClose').addEventListener('click', () => closeModal('eventModal'));
   qs('#eCancel').addEventListener('click', () => closeModal('eventModal'));
 

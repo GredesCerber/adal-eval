@@ -41,6 +41,8 @@ class Event(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
     # True: every signed-in user sees who gave which score; False: participants of the event only.
     ratings_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    # None: any signed-in user may join. Never sent to students or written to logs.
+    join_code: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

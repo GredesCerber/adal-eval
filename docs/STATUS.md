@@ -6,7 +6,7 @@ Updated: 2026-12-22.
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-Branch `feat/ui-i18n`, draft pull request #2. Not merged; nothing was deployed. PR #1 (`chore/portfolio`) is merged.
+PR #2 (languages, UI, results by account, sign-in limit, score visibility) is merged. Branch `feat/event-join-code`: joining an event by a code, in a draft pull request. Nothing was deployed.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -38,6 +38,8 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - 2026-12-22: API errors are codes translated in the browser; Kazakh uses numeric date and number formats because browsers often lack Kazakh data.
 - 2026-12-22: MIT license, copyright GredesCerber.
 
+- 2026-12-22: events have an optional join code; new ones get a random one, existing ones none. Stored as plain text so the administrator can show it.
+
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
 - Back up the database first: one column is added at start.
@@ -47,9 +49,6 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - Run `python scripts/cleanup_orphan_scores.py` (counts only; `--apply` deletes) after a backup.
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
-## Open questions for the owner
-- Should joining a participants-only event need approval or a code? Today any signed-in user can join an active event and then see its ratings.
-
 ## Next steps
-1. Owner reviews and merges PR #2.
+1. Owner reviews the join code pull request.
 2. A native speaker reads `frontend/i18n/kk.json`.

@@ -245,6 +245,16 @@
  "error.criterion_exists": "Мұндай атаумен критерий бар",
  "results.external": "аккаунтсыз",
  "admin.ratingsPublic": "Кім кімді бағалағанын тек қатысушыларға емес, барлық пайдаланушыға көрсету",
- "error.too_many_attempts": "Кіру әрекеттері тым көп, {minutes} минуттан кейін қайталаңыз",
- "eval.skip": "Бағаланбаған"
+ "error.too_many_attempts": "Әрекеттер тым көп, {minutes} минуттан кейін қайталаңыз",
+ "eval.skip": "Бағаланбаған",
+ "events.joinCode": "Қосылу коды",
+ "events.joinCodeText": "«{name}» іс-шарасына қосылу үшін әкімші берген кодты енгізіңіз.",
+ "admin.newCode": "Жаңа код",
+ "admin.removeCode": "Кодты алып тастау",
+ "admin.codeHint": "Студент осы кодсыз қосыла алмайды. Бос өріс — қосылу еркін. Кодты ауыстыру қатысып жүргендерді шығармайды.",
+ "field.code": "Қосылу коды",
+ "field.join_code": "Қосылу коды",
+ "error.join_code_required": "Іс-шараға қосылу кодын енгізіңіз",
+ "error.join_code_wrong": "Код қате",
+ "error.join_code_invalid": "Код 6–12 латын әрпінен немесе саннан тұрады"
 }

@@ -210,6 +210,30 @@
       </div>
     </div>
   </div>
+  <div class="modal" id="joinModal">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="joinTitle" aria-describedby="joinText" tabindex="-1" style="max-width:420px;">
+      <div class="modal-header">
+        <div><h3 id="joinTitle" data-i18n="events.joinTitle">Join the event?</h3></div>
+        <button type="button" class="modal-close" data-close data-i18n-aria="common.close"><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <form id="joinForm" novalidate>
+          <p id="joinText"></p>
+          <div class="field">
+            <label for="joinCode" data-i18n="events.joinCode">Join code</label>
+            <input id="joinCode" class="code-input" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" required />
+            <p class="field-error" id="joinCode-error" role="alert" hidden></p>
+          </div>
+          <p class="form-status" id="joinStatus" role="status"></p>
+          <div class="row end">
+            <button type="button" class="btn" id="joinCancel" data-i18n="common.cancel">Cancel</button>
+            <button type="submit" class="btn primary" data-i18n="events.join">Join</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
   <div class="modal" id="confirmModal">
     <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmText" tabindex="-1" style="max-width:420px;">
       <div class="modal-header">

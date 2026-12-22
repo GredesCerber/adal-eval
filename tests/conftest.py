@@ -68,8 +68,8 @@ class Api:
     def admin(self, method: str, url: str, **kwargs):
         return self.client.request(method, url, auth=ADMIN, **kwargs)
 
-    def event(self, name: str = "Demo event", criteria: tuple = ("Quality", "Teamwork")) -> dict:
-        r = self.admin("POST", "/api/admin/events", json={"name": name})
+    def event(self, name: str = "Demo event", criteria: tuple = ("Quality", "Teamwork"), join_code: str = "") -> dict:
+        r = self.admin("POST", "/api/admin/events", json={"name": name, "join_code": join_code})
         assert r.status_code == 200, r.text
         event_id = r.json()["id"]
         ids = []
