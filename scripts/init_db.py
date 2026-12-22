@@ -61,6 +61,7 @@ ENGLISH = {
     'Техническая реализация за ограниченное время': 'What was built in limited time',
 }
 _LANG = "ru"
+DEMO_JOIN_CODE = "TRYME7"
 
 
 def tr(text: str) -> str:
@@ -195,6 +196,7 @@ def main(argv: list[str] | None = None) -> None:
 
         # Событие 2 - проектная работа
         event2 = _get_or_create_event(db, name=tr("Проектная работа IT"), description=tr("Оценка командных проектов по информационным технологиям"), is_active=True)
+        event2.join_code = DEMO_JOIN_CODE  # to try joining by code; published in the README
         
         # Событие 3 - неактивное
         event3 = _get_or_create_event(db, name=tr("Хакатон 2023"), description=tr("Прошедший хакатон по разработке приложений"), is_active=False)
@@ -230,6 +232,7 @@ def main(argv: list[str] | None = None) -> None:
 
         db.commit()
         print("OK: DB initialized and seeded")
+        print(f"Join code of the second event: {DEMO_JOIN_CODE}")
         print(f"\nСобытия:")
         print(f"  1. {event1.name} (ID: {event1.id}) - активно")
         print(f"  2. {event2.name} (ID: {event2.id}) - активно")

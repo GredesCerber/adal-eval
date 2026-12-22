@@ -39,7 +39,10 @@ ERRORS: dict[str, tuple[int, str]] = {
     "target_name_required": (400, "Enter the participant's name"),
     "in_participant_list": (400, "This person is on the participant list: rate them from the list"),
     "criterion_exists": (400, "A criterion with this name already exists"),
-    "too_many_attempts": (429, "Too many sign-in attempts, try again in {minutes} min"),
+    "join_code_required": (400, "Enter the join code of this event"),
+    "join_code_wrong": (400, "Wrong join code"),
+    "join_code_invalid": (400, "A join code is 6 to 12 Latin letters or digits"),
+    "too_many_attempts": (429, "Too many attempts, try again in {minutes} min"),
 }
 
 

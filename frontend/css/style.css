@@ -129,6 +129,7 @@ input, select, textarea {
   background: var(--panel); color: var(--text); font: 16px var(--font);
 }
 textarea { width: 100%; resize: vertical; }
+.code-input { text-transform: uppercase; letter-spacing: 2px; font-weight: 700; }
 input::placeholder, textarea::placeholder { color: var(--muted); }
 input[aria-invalid="true"] { border-color: var(--danger); border-width: 2px; }
 input[type="checkbox"] { width: 20px; height: 20px; min-height: 0; accent-color: var(--primary-solid); }

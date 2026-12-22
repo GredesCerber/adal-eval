@@ -323,11 +323,14 @@ function openEventModal(id = null) {
     qs('#eDesc').value = e?.description || '';
     qs('#eActive').checked = e?.is_active ?? true;
     qs('#ePublic').checked = e?.ratings_public ?? false;
+    qs('#eCode').value = e?.join_code || '';
   } else {
     qs('#eName').value = '';
     qs('#eDesc').value = '';
     qs('#eActive').checked = true;
     qs('#ePublic').checked = false;
+    qs('#eCode').value = '';
+    suggestCode();
   }
   openModal('eventModal');
 }
@@ -342,9 +345,14 @@ async function saveEvent(event) {
       name: qs('#eName').value.trim(),
       description: qs('#eDesc').value.trim(),
       is_active: qs('#eActive').checked,
-      ratings_public: qs('#ePublic').checked
+      ratings_public: qs('#ePublic').checked,
+      join_code: qs('#eCode').value
     };
 
+    if (!editingEventId && codeRequest) {
+      await codeRequest;
+      body.join_code = qs('#eCode').value;
+    }
     if (editingEventId) {
       await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body });
     } else {
@@ -354,8 +362,17 @@ async function saveEvent(event) {
     toast(t('common.saved'), 'success');
     await loadEvents();
   } catch (e) {
-    showError(status, e);
+    showError(status, e, { join_code_invalid: qs('#eCode') });
   }
+}
+
+let codeRequest = null;
+
+function suggestCode() {
+  codeRequest = adminReq('/api/admin/events/new-join-code')
+    .then(res => { qs('#eCode').value = res.join_code; })
+    .catch(e => setStatus(qs('#eStatus'), e.message, true));
+  return codeRequest;
 }
 
 async function deleteEvent(id) {
@@ -995,6 +1012,8 @@ function bindUi() {
   });
   qs('#addEvent').addEventListener('click', () => openEventModal());
   qs('#eventForm').addEventListener('submit', saveEvent);
+  qs('#eCodeNew').addEventListener('click', suggestCode);
+  qs('#eCodeRemove').addEventListener('click', () => { qs('#eCode').value = ''; });
   qs('#eClose').addEventListener('click', () => closeModal('eventModal'));
   qs('#eCancel').addEventListener('click', () => closeModal('eventModal'));
 

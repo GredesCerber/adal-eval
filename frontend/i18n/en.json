@@ -245,6 +245,16 @@
  "error.criterion_exists": "A criterion with this name already exists",
  "results.external": "no account",
  "admin.ratingsPublic": "Show who rated whom to all signed-in users, not only participants",
- "error.too_many_attempts": "Too many sign-in attempts, try again in {minutes} min",
- "eval.skip": "Not rated"
+ "error.too_many_attempts": "Too many attempts, try again in {minutes} min",
+ "eval.skip": "Not rated",
+ "events.joinCode": "Join code",
+ "events.joinCodeText": "Enter the code the administrator gave you to join \"{name}\".",
+ "admin.newCode": "New code",
+ "admin.removeCode": "Remove code",
+ "admin.codeHint": "Students need this code to join. Empty: anyone may join. A new code removes nobody who already takes part.",
+ "field.code": "Join code",
+ "field.join_code": "Join code",
+ "error.join_code_required": "Enter the join code of this event",
+ "error.join_code_wrong": "Wrong join code",
+ "error.join_code_invalid": "A join code is 6 to 12 Latin letters or digits"
 }

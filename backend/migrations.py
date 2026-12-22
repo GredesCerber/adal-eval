@@ -24,7 +24,11 @@ def migrate(engine: Engine) -> None:
         _fill_normalized_names(engine)
     if "events" not in inspector.get_table_names():
         return
-    if "ratings_public" not in {column["name"] for column in inspector.get_columns("events")}:
-        # Events that already exist keep showing their ratings to every signed-in user.
-        with engine.begin() as connection:
+    columns = {column["name"] for column in inspector.get_columns("events")}
+    with engine.begin() as connection:
+        if "ratings_public" not in columns:
+            # Events that already exist keep showing their ratings to every signed-in user.
             connection.execute(text("ALTER TABLE events ADD COLUMN ratings_public BOOLEAN NOT NULL DEFAULT TRUE"))
+        if "join_code" not in columns:
+            # Empty for events that already exist: joining them needs no code, as before.
+            connection.execute(text("ALTER TABLE events ADD COLUMN join_code VARCHAR(16)"))
