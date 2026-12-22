@@ -3,10 +3,14 @@
 Updated: 2026-12-22.
 
 ## Goal
-Bring the repository to portfolio level: tests, confirmed bugs fixed, CI, bilingual README, license.
+A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-Branch `chore/portfolio`, draft pull request. Not merged; nothing was deployed.
+Branch `feat/ui-i18n`, draft pull request #2. Not merged; nothing was deployed. PR #1 (`chore/portfolio`) is merged.
+
+UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
+
+Left: a native speaker has not checked the Kazakh; admin delete and password reset still use the browser's own confirm and prompt boxes; `.env.example` was not opened, so `TRUSTED_PROXIES` is documented in the README only.
 
 ## Audit findings (all fixed here, each with a regression test)
 
@@ -28,21 +32,24 @@ Branch `chore/portfolio`, draft pull request. Not merged; nothing was deployed.
 
 ## Decisions
 - 2026-12-22: tokens carry the user id plus a fingerprint of the password hash (no schema change).
-- 2026-12-22: results stay grouped by full name (existing design); the consequences are listed under limitations in the README.
+- 2026-12-22: results, details and exports follow account ids; a name typed for someone without an account is its own row.
+- 2026-12-22: ratings of a new event are visible to its participants only; existing events keep showing them to everyone signed in (column `events.ratings_public`).
+- 2026-12-22: sign-in limit in memory, 10 per account and address and 100 per address in 15 minutes; `X-Forwarded-For` only from `TRUSTED_PROXIES`.
+- 2026-12-22: API errors are codes translated in the browser; Kazakh uses numeric date and number formats because browsers often lack Kazakh data.
 - 2026-12-22: MIT license, copyright GredesCerber.
 
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
-- All users have to sign in again.
-- An empty `JWT_SECRET`, `ADMIN_LOGIN` or `ADMIN_PASSWORD` now stops the start.
-- Back up the database, then run `python scripts/cleanup_orphan_scores.py` (counts only; `--apply` deletes).
+- Back up the database first: one column is added at start.
+- Start Uvicorn with `--no-proxy-headers`; behind a proxy set `TRUSTED_PROXIES`.
+- `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list before `--apply`.
+- All users have to sign in again if the server is older than PR #1.
+- Run `python scripts/cleanup_orphan_scores.py` (counts only; `--apply` deletes) after a backup.
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Open questions for the owner
-- Should results be grouped by account instead of full name (stops namesakes and renamed accounts from mixing)?
-- Should students see who rated whom, and results of events they did not join?
-- Is sign-in rate limiting wanted?
-- `.env.example` was not opened or changed during this work; check that it still lists the settings in `backend/config.py`.
+- Should joining a participants-only event need approval or a code? Today any signed-in user can join an active event and then see its ratings.
 
 ## Next steps
-1. Owner reviews and merges the pull request.
+1. Owner reviews and merges PR #2.
+2. A native speaker reads `frontend/i18n/kk.json`.

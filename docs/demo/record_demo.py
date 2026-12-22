@@ -117,7 +117,7 @@ def scenario(actor, lang):
     actor.click(row.locator("button"), then=1.6)
     page.locator("#mForm .score-row").first.wait_for()
     for criterion, score in zip(page.locator("#mForm .score-row").all(), (9, 8, 10)):
-        actor.click(criterion.locator(".scale-option span").nth(score), then=0.3)
+        actor.click(criterion.locator(".scale-option input").nth(score), then=0.3)
     actor.type(page.locator("#mComment"), lang["comment"], then=0.6)
     actor.click(page.locator("#mSubmit"), then=2.2)
 
