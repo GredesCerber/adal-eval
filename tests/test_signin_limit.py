@@ -95,3 +95,12 @@ def test_every_forwarded_header_from_a_proxy_is_read(client, api, monkeypatch):
         client.post("/api/auth/login", json=body,
                     headers=[("X-Forwarded-For", f"198.51.100.{i}"), ("X-Forwarded-For", "203.0.113.1")])
     assert login(client, "alice", PASSWORD, "203.0.113.1").status_code == 429
+
+
+def test_an_unconfigured_proxy_is_reported_once(client, caplog, monkeypatch):
+    from backend import limiter
+
+    monkeypatch.setattr(limiter, "_warned", False, raising=False)
+    for _ in range(3):
+        login(client, "nobody", "wrong-password", "203.0.113.5")
+    assert [r for r in caplog.records if "TRUSTED_PROXIES" in r.getMessage()].__len__() == 1

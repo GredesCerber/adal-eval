@@ -1,4 +1,4 @@
-import { api, clearToken, fmtDate, openModal, closeModal, qs, qsa, escapeHtml, icon, initCommon, initPasswordToggles, toast, setToken, validateForm, setFieldError, setStatus, showError } from '/js/common.js';
+import { api, clearToken, fmtDate, openModal, closeModal, qs, qsa, escapeHtml, icon, comboBox, initCommon, initPasswordToggles, toast, setToken, validateForm, setFieldError, setStatus, showError } from '/js/common.js';
 import { initI18n, t, formatNumber } from '/js/i18n.js';
 
 await initI18n();
@@ -16,6 +16,9 @@ let currentEvent = null;  // the joined event being rated
 let criteria = [];
 let currentTarget = null;
 let currentTargetName = null;
+let dialogEvals = null;   // ratings shown in the open rating dialog, once loaded
+let shownDetail = null;   // row behind the open details dialog
+let confirmTexts = null;
 
 // ==================== HELPERS ====================
 
@@ -93,6 +96,7 @@ function renderEventsGrid() {
   const active = filtered.filter(e => e.is_active).sort(joinedFirst);
   const inactive = filtered.filter(e => !e.is_active).sort(joinedFirst);
 
+  setStatus(qs('#eventsStatus'), t('events.count', { count: filtered.length }));
   if (!filtered.length) {
     grid.innerHTML = `<p class="empty-state">${escapeHtml(t(events.length ? 'events.noMatch' : 'events.none'))}</p>`;
     return;
@@ -126,9 +130,9 @@ function renderEventsGrid() {
 
   const nameOf = (id) => events.find(e => e.id === id)?.name;
   qsa('button[data-join]', grid).forEach(btn => btn.addEventListener('click', () => confirmAction(
-    t('events.joinTitle'), t('events.joinText', { name: nameOf(+btn.dataset.join) }), () => joinEvent(+btn.dataset.join))));
+    () => [t('events.joinTitle'), t('events.joinText', { name: nameOf(+btn.dataset.join) })], () => joinEvent(+btn.dataset.join))));
   qsa('button[data-leave]', grid).forEach(btn => btn.addEventListener('click', () => confirmAction(
-    t('events.leaveTitle'), t('events.leaveText', { name: nameOf(+btn.dataset.leave) }), () => leaveEvent(+btn.dataset.leave))));
+    () => [t('events.leaveTitle'), t('events.leaveText', { name: nameOf(+btn.dataset.leave) })], () => leaveEvent(+btn.dataset.leave))));
 }
 
 function updateCurrentEvent() {
@@ -183,7 +187,7 @@ function renderResultsEventDropdown(filter) {
   }
 
   dropdown.innerHTML = filtered.map(e => `
-    <button type="button" class="searchable-option${e.id === currentVal ? ' selected' : ''}" data-id="${e.id}">${escapeHtml(e.name)}</button>
+    <button type="button" role="option" aria-selected="${e.id === currentVal}" class="searchable-option${e.id === currentVal ? ' selected' : ''}" data-id="${e.id}">${escapeHtml(e.name)}</button>
   `).join('');
 
   qsa('.searchable-option', dropdown).forEach(opt => {
@@ -194,8 +198,9 @@ function renderResultsEventDropdown(filter) {
 function selectResultsEvent(eventId) {
   const evt = getResultsEvents().find(e => e.id === eventId);
   if (!evt) return;
-  qs('#resultsEvent').value = eventId;
   const input = qs('#resultsEventSearch');
+  input.focus(); // before closing: focusing the box opens the list
+  qs('#resultsEvent').value = eventId;
   input.value = evt.name;
   input.classList.add('has-value');
   qs('#resultsEventDropdown').classList.remove('open');
@@ -206,6 +211,7 @@ function initResultsEventSelect() {
   const input = qs('#resultsEventSearch');
   const dropdown = qs('#resultsEventDropdown');
   const box = input.parentElement;
+  comboBox(input, dropdown);
 
   const restore = () => {
     dropdown.classList.remove('open');
@@ -305,7 +311,8 @@ function scoreControl(c) {
     const options = Array.from({ length: max + 1 }, (_, n) =>
       `<label class="scale-option"><input type="radio" name="score-${c.id}" value="${n}" data-cid="${c.id}" data-max="${max}" /><span>${n}</span></label>`
     ).join('');
-    return `<div class="scale">${options}</div>`;
+    const none = `<label class="scale-option"><input type="radio" name="score-${c.id}" value="" data-cid="${c.id}" data-max="${max}" checked aria-label="${escapeHtml(t('eval.skip'))}" /><span aria-hidden="true">—</span></label>`;
+    return `<div class="scale">${none}${options}</div>`;
   }
   return `<div class="score-input-wrap">
       <input type="number" inputmode="numeric" step="1" min="0" max="${max}" data-cid="${c.id}" data-max="${max}" aria-label="${escapeHtml(c.name)}" />
@@ -322,7 +329,11 @@ function buildScoreInputs() {
     </fieldset>`).join('')}</div>`;
 }
 
+let dialogRequest = 0;
+
 async function openStudentModal(targetId, targetName = null) {
+  const request = ++dialogRequest;
+  dialogEvals = null;
   currentTarget = targetId;
   currentTargetName = targetName;
   qs('#mTitle').textContent = targetName || '';
@@ -339,8 +350,10 @@ async function openStudentModal(targetId, targetName = null) {
     let evals = [];
     if (targetId) {
       const participants = await api(`/api/events/${currentEvent.id}/participants`);
+      if (request !== dialogRequest) return;
       qs('#mTitle').textContent = participants.find(p => p.user_id === targetId)?.full_name || `#${targetId}`;
       evals = await api(`/api/students/${targetId}/evaluations?event_id=${currentEvent.id}`);
+      if (request !== dialogRequest) return;
     }
 
     qs('#mForm').innerHTML = buildScoreInputs();
@@ -349,16 +362,17 @@ async function openStudentModal(targetId, targetName = null) {
       const map = Object.fromEntries(mine.scores.map(s => [String(s.criterion_id), Math.round(s.score)]));
       qsa('#mForm input[data-cid]').forEach(input => {
         const score = map[input.dataset.cid];
-        if (input.type === 'radio') input.checked = score !== undefined && String(score) === input.value;
+        if (input.type === 'radio') input.checked = String(score ?? '') === input.value;
         else input.value = score !== undefined ? String(score) : '';
       });
       qs('#mComment').value = mine.comment || '';
     }
     qs('#mSubmit').textContent = t(mine ? 'eval.update' : 'eval.submit');
 
+    dialogEvals = evals;
     renderRatings(evals);
   } catch (e) {
-    setStatus(qs('#mStatus'), e.message, true);
+    if (request === dialogRequest) setStatus(qs('#mStatus'), e.message, true);
   }
 }
 
@@ -411,6 +425,7 @@ function collectScores() {
 async function submitEvaluation(event) {
   event?.preventDefault();
   const status = qs('#mAddStatus');
+  const request = dialogRequest;
   setStatus(status, t('common.saving'));
   try {
     const scores = collectScores();
@@ -423,7 +438,7 @@ async function submitEvaluation(event) {
     }
 
     toast(t('eval.saved'), 'success');
-    closeModal('studentModal');
+    if (request === dialogRequest) closeModal('studentModal');
   } catch (e) {
     setStatus(status, e.message, true);
   }
@@ -490,6 +505,7 @@ function detailParams(row, eventId) {
 }
 
 async function openDetailModal(row, eventId) {
+  shownDetail = { row, eventId };
   qs('#dSub').textContent = row.display_name || row.student_full_name;
   qs('#dHead').innerHTML = '';
   qs('#dBody').innerHTML = emptyRow(1, t('common.loading'));
@@ -582,11 +598,52 @@ async function changePassword(event) {
 
 let confirmCallback = null;
 
-function confirmAction(title, text, callback) {
+function showConfirmTexts() {
+  const [title, text] = confirmTexts();
   qs('#confirmTitle').textContent = title;
   qs('#confirmText').textContent = text;
+}
+
+function confirmAction(texts, callback) {
+  confirmTexts = texts;
+  showConfirmTexts();
   confirmCallback = callback;
   openModal('confirmModal');
+}
+
+// ==================== LANGUAGE ====================
+
+// Redraws what the scripts wrote; typed values, scores, the tab and open dialogs stay.
+async function redraw() {
+  const open = (id) => qs(`#${id}`).classList.contains('open');
+  qs('#pCreated').textContent = fmtDate(me.created_at);
+  if (events.length) {
+    renderEventsGrid();
+    updateCurrentEvent();
+  } else {
+    await loadEvents();
+  }
+  if (currentEvent) await loadStudents();
+  if (qs('#tab-results').style.display !== 'none') await loadResults();
+  if (open('studentModal')) {
+    qs('#mSub').textContent = t('eval.hint');
+    if (dialogEvals) {
+      const typed = Object.fromEntries(qsa('#mForm input[data-cid]')
+        .filter(input => input.type !== 'radio' || input.checked)
+        .map(input => [input.dataset.cid, input.value]));
+      qs('#mForm').innerHTML = buildScoreInputs();
+      qsa('#mForm input[data-cid]').forEach(input => {
+        const value = typed[input.dataset.cid] ?? '';
+        if (input.type === 'radio') input.checked = value === input.value;
+        else input.value = value;
+      });
+      qs('#mSubmit').textContent = t(dialogEvals.some(e => e.rater_id === me?.id) ? 'eval.update' : 'eval.submit');
+      setStatus(qs('#mAddStatus'), '');
+      renderRatings(dialogEvals);
+    }
+  }
+  if (open('detailModal') && shownDetail) await openDetailModal(shownDetail.row, shownDetail.eventId);
+  if (open('confirmModal') && confirmTexts) showConfirmTexts();
 }
 
 // ==================== BINDINGS ====================
@@ -658,6 +715,7 @@ async function bootstrap() {
     return;
   }
   bindUi();
+  document.addEventListener('langchange', redraw);
   await loadEvents();
   await loadCriteria();
   showTab('events');

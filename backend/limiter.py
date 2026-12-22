@@ -4,6 +4,7 @@ It lives in the process: a restart clears it, and several workers each count alo
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
@@ -19,6 +20,7 @@ _MAX_KEYS = 10_000
 
 _attempts: dict[tuple[str, str], list[float]] = {}
 _lock = threading.Lock()
+_warned = False
 
 
 def client_ip(request: Request) -> str:
@@ -26,11 +28,22 @@ def client_ip(request: Request) -> str:
     peer = request.client.host if request.client else ""
     trusted = {p.strip() for p in settings.trusted_proxies.split(",") if p.strip()}
     if peer not in trusted:
+        _warn_about_proxy(request, trusted)
         return peer
     # A proxy may add its own header instead of extending the client's: read them all.
     forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
     hops = [h.strip() for h in forwarded.split(",") if h.strip()]
     return next((hop for hop in reversed(hops) if hop not in trusted), peer)
+
+
+def _warn_about_proxy(request: Request, trusted: set[str]) -> None:
+    """Behind a proxy that is not listed, every visitor shares one address and one allowance."""
+    global _warned
+    if not _warned and not trusted and "x-forwarded-for" in request.headers:
+        _warned = True
+        logging.getLogger("uvicorn.error").warning(
+            "X-Forwarded-For received but TRUSTED_PROXIES is empty: behind a reverse proxy set it "
+            "to the proxy address, or all visitors share one sign-in allowance.")
 
 
 def _keys(account: str, request: Request) -> tuple[tuple[str, str], tuple[str, str]]:

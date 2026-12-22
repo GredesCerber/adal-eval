@@ -78,7 +78,7 @@ The database is `app.db` in the project root (`DATABASE_URL` changes that). Othe
 - Reinstall the dependencies (`pip install -r requirements.txt`); Python 3.12+ is what is tested.
 - Everyone has to sign in again: tokens now identify the account, not the nickname.
 - The schema gains one column, `events.ratings_public`, added at start: events that already exist stay visible to every signed-in user, new ones are for participants. Back up the database first.
-- Results now follow accounts, not names, so a rating typed by name before the person registered shows as a separate external row. `python scripts/link_external_ratings.py` counts the unambiguous ones; `--apply` backs up the database and links them. No score is deleted.
+- Results now follow accounts, not names, so a rating typed by name before the person registered shows as a separate external row. `python scripts/link_external_ratings.py` lists the unambiguous ones. Read the list first: anyone can put another person's full name on an account, also after you looked. Then `--apply --ids 3 7` links only the numbers you checked (`--apply --all` links the whole list), after a backup. No score is deleted.
 - Earlier versions could leave orphaned score rows after "delete by rater": back up the database, run `python scripts/cleanup_orphan_scores.py` to count them, and add `--apply` to remove them.
 
 ### Behind a reverse proxy

@@ -10,12 +10,12 @@ import sys
 from conftest import DB_PATH, ROOT
 
 
-def run(database, *args):
+def run(database, *args, expect=0):
     env = dict(os.environ, DATABASE_URL=f"sqlite:///{database.as_posix()}", PYTHONIOENCODING="utf-8")
     proc = subprocess.run([sys.executable, "scripts/link_external_ratings.py", *args], cwd=ROOT, env=env,
                           capture_output=True, text=True, encoding="utf-8", timeout=120)
-    assert proc.returncode == 0, proc.stderr
-    return proc.stdout
+    assert proc.returncode == expect, proc.stderr
+    return proc.stdout + proc.stderr
 
 
 def targets(database):
@@ -42,8 +42,13 @@ def test_only_unambiguous_names_are_linked_and_no_score_is_lost(tmp_path, client
     assert "Carol Example" in report and "@carol" in report and targets(copy) == before  # a dry run changes nothing
     run(copy, "--apply", "--ids", "999")
     assert targets(copy) == before
-    run(copy, "--apply")
+    refused = run(copy, "--apply", expect=2)
+    assert "--ids" in refused and targets(copy) == before  # applying needs a choice
+    run(copy, "--apply", "--all")
     ratings, scores = targets(copy)
     assert ratings == [(carol["id"], None), (None, "Twin Example")]
     assert scores == before[1]
-    assert list(tmp_path.glob("copy.db.bak-*"))
+    backup = next(tmp_path.glob("copy.db.bak-*"))
+    # The copy holds names and password hashes: git must not offer to commit one made next to app.db.
+    ignored = subprocess.run(["git", "check-ignore", "--quiet", backup.name.replace("copy.db", "app.db")], cwd=ROOT)
+    assert ignored.returncode == 0

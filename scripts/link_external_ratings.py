@@ -5,8 +5,8 @@ before someone registered shows as a separate external row. This links such a ra
 only when exactly one participant of the event has that name, the rater is not that
 person and has no other rating of them there. Nothing is deleted. Without --apply it
 only lists them: check the list, because anyone can put any full name on an account.
-With --apply it first copies an SQLite database next to itself; --ids links only the
-listed rating numbers.
+To write, run --apply with --ids (the rating numbers you checked) or --all. An SQLite
+database is first copied next to itself.
 """
 from __future__ import annotations
 
@@ -37,9 +37,13 @@ def back_up() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--apply", action="store_true", help="write the links (a backup is made first)")
-    parser.add_argument("--ids", type=int, nargs="+", help="link only these rating numbers")
+    parser.add_argument("--apply", action="store_true", help="write the links chosen by --ids or --all (a backup is made first)")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--ids", type=int, nargs="+", help="link only these rating numbers")
+    choice.add_argument("--all", action="store_true", help="link everything the dry run lists")
     args = parser.parse_args()
+    if args.apply and not (args.ids or args.all):
+        parser.error("read the list first, then pass --ids with the numbers you checked, or --all")
     apply = args.apply
     if apply:
         back_up()
@@ -53,13 +57,16 @@ def main() -> None:
         taken = {tuple(row) for row in db.query(Evaluation.event_id, Evaluation.rater_id, Evaluation.target_id)
                  .filter(Evaluation.target_id.is_not(None))}
 
-        linked = skipped = 0
+        linked = skipped = duplicate = 0
         for rating in db.query(Evaluation).filter(Evaluation.target_id.is_(None)).order_by(Evaluation.id):
             found = accounts.get((rating.event_id, rating.target_name_normalized), [])
             key = (rating.event_id, rating.rater_id, found[0]) if len(found) == 1 else None
             unwanted = args.ids is not None and rating.id not in args.ids
-            if key is None or unwanted or rating.rater_id == found[0] or key in taken:
+            if key is None or unwanted or rating.rater_id == found[0]:
                 skipped += 1
+                continue
+            if key in taken:
+                duplicate += 1
                 continue
             taken.add(key)
             linked += 1
@@ -69,7 +76,8 @@ def main() -> None:
                 rating.target_name = rating.target_name_normalized = None
         if apply:
             db.commit()
-    print(f"{'Linked' if apply else 'Would link'}: {linked}. Left as external: {skipped}.")
+    print(f"{'Linked' if apply else 'Would link'}: {linked}. Left as external: {skipped}. "
+          f"The rater already rated that account, so both stay: {duplicate}.")
 
 
 if __name__ == "__main__":

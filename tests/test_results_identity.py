@@ -62,3 +62,18 @@ def test_a_name_shared_by_two_participants_never_absorbs_an_external_rating(clie
 def test_a_crafted_row_key_gives_an_empty_list(client, room, key):
     r = client.get("/api/results/detail", headers=room["alice"]["headers"], params={"key": key})
     assert (r.status_code, r.json()) == (200, [])
+
+
+def test_a_legacy_row_without_a_stored_normalized_name_still_opens(client, api, room, db):
+    from backend.database import engine
+    from backend.migrations import migrate
+    from backend.models import Evaluation
+
+    api.evaluate_name(room["alice"], "Гость Примеров", room["event"], 5)
+    db.query(Evaluation).update({Evaluation.target_name_normalized: None})
+    db.commit()
+    migrate(engine)
+    row = rows(client, room["alice"], event_id=room["event"]["id"])[0]
+    details = client.get("/api/results/detail", headers=room["alice"]["headers"],
+                         params={"key": row["key"], "event_id": room["event"]["id"]}).json()
+    assert len(details) == 1

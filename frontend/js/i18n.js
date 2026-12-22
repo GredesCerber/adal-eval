@@ -63,30 +63,52 @@ export function applyI18n(root = document) {
   }
 }
 
+// A missing dictionary must not stop the page scripts: the pages carry English text already.
 async function loadDictionary(code) {
-  const response = await fetch(`/i18n/${code}.json`, { cache: 'no-cache' });
-  return response.json();
+  try {
+    const response = await fetch(`/i18n/${code}.json`, { cache: 'no-cache' });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
+}
+
+function paintSwitches() {
+  document.querySelectorAll('[data-lang-switch]').forEach(box => {
+    box.setAttribute('aria-label', t('common.language'));
+    box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.lang === lang)));
+  });
+}
+
+// No reload: typed values, the open tab and dialog stay. Pages redraw their own texts on "langchange".
+export async function switchLang(code) {
+  const chosen = await loadDictionary(code);
+  if (!chosen) return;
+  localStorage.setItem(LANG_KEY, code);
+  setDictionary(code, chosen, fallback);
+  document.documentElement.lang = code;
+  applyI18n();
+  paintSwitches();
+  document.dispatchEvent(new CustomEvent('langchange'));
 }
 
 function renderSwitches() {
   document.querySelectorAll('[data-lang-switch]').forEach(box => {
     box.setAttribute('role', 'group');
-    box.setAttribute('aria-label', t('common.language'));
     box.innerHTML = LANGS.map(code =>
-      `<button type="button" lang="${code}" data-lang="${code}" aria-pressed="${code === lang}">${code.toUpperCase()}</button>`
+      `<button type="button" lang="${code}" data-lang="${code}">${code.toUpperCase()}</button>`
     ).join('');
-    box.querySelectorAll('button').forEach(button => button.addEventListener('click', () => {
-      localStorage.setItem(LANG_KEY, button.dataset.lang);
-      location.reload(); // every list and message is rendered again in the new language
-    }));
+    box.querySelectorAll('button').forEach(button => button.addEventListener('click', () => switchLang(button.dataset.lang)));
   });
+  paintSwitches();
 }
 
 export async function initI18n() {
   const code = detectLang(localStorage.getItem(LANG_KEY), navigator.languages || [navigator.language]);
   const english = await loadDictionary('en');
-  setDictionary(code, code === 'en' ? english : await loadDictionary(code), english);
-  document.documentElement.lang = code;
-  applyI18n();
+  const chosen = code === 'en' ? english : await loadDictionary(code);
+  setDictionary(chosen ? code : 'en', chosen || english || {}, english || {});
+  document.documentElement.lang = lang;
+  if (chosen || english) applyI18n();
   renderSwitches();
 }
