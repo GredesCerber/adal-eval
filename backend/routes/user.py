@@ -5,7 +5,7 @@ import io
 from collections import defaultdict
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from sqlalchemy import and_, func, distinct, or_
@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..errors import fail
+from ..limiter import clear, register_attempt
 from ..deps import get_current_user
 from ..models import (
     Criterion,
@@ -251,7 +252,7 @@ def _get_results_detail(
     ).filter(visible_to(viewer_id))
 
     kind, _, value = key.partition(":")
-    if kind == "u" and value.isdigit():
+    if kind == "u" and value.isdecimal() and len(value) <= 18:
         evals_q = evals_q.filter(Evaluation.target_id == int(value))
     elif kind == "n":
         evals_q = evals_q.filter(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == value)
@@ -304,9 +305,16 @@ def me(current: User = Depends(get_current_user)):
 
 
 @router.post("/me/password", response_model=dict)
-def change_password(payload: ChangePasswordRequest, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
+    register_attempt(f"password:{current.id}", request)
     if not verify_password(payload.old_password, current.password_hash):
         raise fail("wrong_old_password")
+    clear(f"password:{current.id}", request)
     current.password_hash = hash_password(payload.new_password)
     db.add(current)
     db.commit()

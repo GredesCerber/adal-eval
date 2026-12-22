@@ -22,7 +22,7 @@ A peer-assessment platform for students. An administrator creates events with sc
 - **Rules enforced by the server:** only participants of an active event can rate, only participants can be rated, nobody rates themselves, scores stay within the criterion's maximum.
 - **Privacy:** an event shows who gave which score to its participants only, unless the administrator opens it to every signed-in user.
 - **Interface:** light and dark theme, works on a phone (tables become cards), keyboard use and field-level form errors.
-- **Sign-in limit:** 10 attempts per account and address in 15 minutes.
+- **Sign-in limit:** 10 attempts per account and address (100 per address) in 15 minutes.
 - **API only (no screen):** audit log of admin actions, z-score anomaly flags, CSV/XLSX exports, correction of a single score.
 
 | Events | Rating a participant |

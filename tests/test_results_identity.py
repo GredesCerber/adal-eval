@@ -4,6 +4,8 @@ from __future__ import annotations
 import csv
 import io
 
+import pytest
+
 from backend.models import EvaluationScore
 
 
@@ -54,3 +56,9 @@ def test_a_name_shared_by_two_participants_never_absorbs_an_external_rating(clie
 
     assert len(api.evaluations()) == 2
     assert db.query(EvaluationScore).count() == 4
+
+
+@pytest.mark.parametrize("key", ["u:²", "u:99999999999999999999", "u:", "nonsense"])
+def test_a_crafted_row_key_gives_an_empty_list(client, room, key):
+    r = client.get("/api/results/detail", headers=room["alice"]["headers"], params={"key": key})
+    assert (r.status_code, r.json()) == (200, [])
