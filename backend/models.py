@@ -8,6 +8,11 @@ from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Te
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
+def utcnow() -> dt.datetime:
+    """Current UTC time without a zone, the form the database stores."""
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+
+
 def normalize_full_name(name: str) -> str:
     """Нормализует ФИО: trim, сжатие пробелов, lowercase для сравнения."""
     if not name:
@@ -34,8 +39,8 @@ class Event(Base):
     name: Mapped[str] = mapped_column(String(200), index=True)
     description: Mapped[str] = mapped_column(Text, default="")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow(), onupdate=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     criteria: Mapped[list["Criterion"]] = relationship(back_populates="event", cascade="all, delete-orphan")
     evaluations: Mapped[list["Evaluation"]] = relationship(back_populates="event", cascade="all, delete-orphan")
@@ -50,7 +55,7 @@ class EventParticipant(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"), index=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
 
     event: Mapped["Event"] = relationship(back_populates="participants")
     user: Mapped["User"] = relationship(back_populates="event_participations")
@@ -64,7 +69,7 @@ class User(Base):
     full_name: Mapped[str] = mapped_column(String(200))
     group: Mapped[str] = mapped_column(String(64), index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     given_evaluations: Mapped[list["Evaluation"]] = relationship(
@@ -87,8 +92,8 @@ class Criterion(Base):
     description: Mapped[str] = mapped_column(String(500), default="")
     max_score: Mapped[float] = mapped_column(Float, default=10.0)
     active: Mapped[bool] = mapped_column(Boolean, default=True)
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow(), onupdate=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     event: Mapped[Optional["Event"]] = relationship(back_populates="criteria")
     scores: Mapped[list["EvaluationScore"]] = relationship(back_populates="criterion")
@@ -105,8 +110,8 @@ class Evaluation(Base):
     target_name: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, index=True)
     target_name_normalized: Mapped[Optional[str]] = mapped_column(String(200), nullable=True, index=True)
     comment: Mapped[str] = mapped_column(Text, default="")
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow(), onupdate=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     event: Mapped[Optional["Event"]] = relationship(back_populates="evaluations")
     rater: Mapped[User] = relationship(back_populates="given_evaluations", foreign_keys=[rater_id])
@@ -124,8 +129,8 @@ class EvaluationScore(Base):
     criterion_id: Mapped[int] = mapped_column(ForeignKey("criteria.id"), index=True)
     score: Mapped[float] = mapped_column(Float)
 
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow(), onupdate=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 
     evaluation: Mapped[Evaluation] = relationship(back_populates="scores")
     criterion: Mapped[Criterion] = relationship(back_populates="scores")
@@ -145,5 +150,5 @@ class AuditLog(Base):
     before_json: Mapped[str] = mapped_column(Text, default="")
     after_json: Mapped[str] = mapped_column(Text, default="")
 
-    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=lambda: dt.datetime.utcnow())
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     ip: Mapped[str] = mapped_column(String(64), default="")

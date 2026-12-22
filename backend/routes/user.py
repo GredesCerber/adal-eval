@@ -8,12 +8,21 @@ from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from sqlalchemy import func, distinct
+from sqlalchemy import and_, func, distinct, or_
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
 from ..deps import get_current_user
-from ..models import Criterion, Evaluation, EvaluationScore, Event, User, normalize_full_name, normalize_group
+from ..models import (
+    Criterion,
+    Evaluation,
+    EvaluationScore,
+    Event,
+    EventParticipant,
+    User,
+    normalize_full_name,
+    normalize_group,
+)
 from ..schemas import (
     ChangePasswordRequest,
     CreateEvaluationRequest,
@@ -24,11 +33,45 @@ from ..schemas import (
     UserPublic,
     UserSelfUpdate,
 )
-from ..security import create_access_token, hash_password, verify_password
-from ..services import clamp_score, evaluation_to_dict, get_stats_for_target
+from ..security import create_user_token, hash_password, verify_password
+from ..services import clamp_score, evaluation_to_dict, get_stats_for_target, safe_cell
 
 
 router = APIRouter(prefix="/api", tags=["user"])
+
+
+def _is_participant(db: Session, event_id: int, user_id: int) -> bool:
+    return (
+        db.query(EventParticipant.id)
+        .filter(EventParticipant.event_id == event_id, EventParticipant.user_id == user_id)
+        .first()
+        is not None
+    )
+
+
+def _require_rater(db: Session, event_id: int, rater: User) -> None:
+    if not _is_participant(db, event_id, rater.id):
+        raise HTTPException(status_code=403, detail="Сначала прикрепитесь к событию")
+
+
+def _check_scores(payload: CreateEvaluationRequest, active_criteria: dict[int, Criterion]) -> None:
+    if not payload.scores:
+        raise HTTPException(status_code=400, detail="Введите хотя бы одну оценку")
+    for item in payload.scores:
+        crit = active_criteria.get(item.criterion_id)
+        if not crit:
+            raise HTTPException(status_code=400, detail="Критерий не найден или неактивен")
+        if item.score > int(crit.max_score):
+            raise HTTPException(
+                status_code=400,
+                detail=f"Оценка по критерию '{crit.name}' превышает максимум ({int(crit.max_score)})",
+            )
+
+
+def _criteria_labels(criteria: list[Criterion]) -> dict[int, str]:
+    """Column names by criterion id; the id is added only when two criteria share a name."""
+    names = [c.name for c in criteria]
+    return {c.id: f"{c.name} (#{c.id})" if names.count(c.name) > 1 else c.name for c in criteria}
 
 
 def _compute_results(
@@ -78,7 +121,9 @@ def _compute_results(
         ]
         evals_base = evals_base.filter(Evaluation.target_id.in_(user_ids_by_group) if user_ids_by_group else False)
 
-    all_evals = evals_base.all()
+    # An evaluation whose criteria were all switched off or deleted must not count as zero.
+    all_evals = [e for e in evals_base.all() if any(s.criterion_id in criteria_by_id for s in e.scores)]
+    labels = _criteria_labels(criteria)
 
     # Группируем по нормализованному ФИО
     # Ключ: normalized_name -> { display_name, student_id, group, evaluations }
@@ -138,14 +183,13 @@ def _compute_results(
                 if s.criterion_id in criteria_by_id:
                     crit_scores[s.criterion_id].append(float(s.score))
                     eval_total += float(s.score)
-            if e.scores:
-                total_scores.append(eval_total)
+            total_scores.append(eval_total)
 
         # Средние по критериям
         crit_map: dict[str, Optional[float]] = {}
-        for cid, c in criteria_by_id.items():
+        for cid in criteria_by_id:
             scores = crit_scores.get(cid, [])
-            crit_map[c.name] = (sum(scores) / len(scores)) if scores else None
+            crit_map[labels[cid]] = (sum(scores) / len(scores)) if scores else None
 
         # Средний ИТОГО
         overall_mean = (sum(total_scores) / len(total_scores)) if total_scores else None
@@ -223,9 +267,16 @@ def _get_results_detail(
         scores_dict: dict[str, float] = {}
         total = 0.0
         for s in e.scores:
-            scores_dict[s.criterion.name] = float(s.score)
+            if not s.criterion.active:
+                continue
+            key = s.criterion.name
+            if key in scores_dict:
+                key = f"{key} (#{s.criterion_id})"
+            scores_dict[key] = float(s.score)
             total += float(s.score)
-        
+        if not scores_dict:
+            continue
+
         out.append(ResultsDetailRow(
             evaluation_id=e.id,
             rater_id=e.rater_id,
@@ -258,7 +309,8 @@ def change_password(payload: ChangePasswordRequest, db: Session = Depends(get_db
     current.password_hash = hash_password(payload.new_password)
     db.add(current)
     db.commit()
-    return {"ok": True}
+    token = create_user_token(user_id=current.id, password_hash=current.password_hash)
+    return {"ok": True, "access_token": token, "token_type": "bearer"}
 
 
 @router.patch("/me", response_model=dict)
@@ -304,8 +356,6 @@ def update_me(payload: UserSelfUpdate, db: Session = Depends(get_db), current: U
     db.commit()
     db.refresh(current)
 
-    new_token = create_access_token(subject=current.nickname)
-
     return {
         "user": UserPublic(
             id=current.id,
@@ -314,8 +364,6 @@ def update_me(payload: UserSelfUpdate, db: Session = Depends(get_db), current: U
             group=current.group,
             created_at=current.created_at,
         ),
-        "access_token": new_token,
-        "token_type": "bearer",
     }
 
 
@@ -375,20 +423,26 @@ def list_students(
 
 
 @router.get("/students/{target_id}/evaluations", response_model=list[EvaluationPublic])
-def student_evaluations(target_id: int, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+def student_evaluations(
+    target_id: int,
+    event_id: Optional[int] = None,
+    db: Session = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
     target = db.query(User).filter(User.id == target_id, User.is_active.is_(True)).first()
     if not target:
         raise HTTPException(status_code=404, detail="Студент не найден")
 
     stats = get_stats_for_target(db, target_id=target_id)
     # keep only latest evaluation per rater to avoid clutter
-    evals_all = (
+    evals_q = (
         db.query(Evaluation)
         .options(joinedload(Evaluation.rater), joinedload(Evaluation.scores).joinedload(EvaluationScore.criterion))
         .filter(Evaluation.target_id == target_id)
-        .order_by(Evaluation.created_at.desc())
-        .all()
     )
+    if event_id is not None:
+        evals_q = evals_q.filter(Evaluation.event_id == event_id)
+    evals_all = evals_q.order_by(Evaluation.created_at.desc()).all()
 
     seen_raters: set[int] = set()
     evals: list[Evaluation] = []
@@ -413,39 +467,36 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
 
     # Проверка события (если указано)
     event_id = payload.event_id
-    if event_id:
+    if event_id is not None:
         event = db.query(Event).filter(Event.id == event_id).first()
         if not event:
             raise HTTPException(status_code=404, detail="Событие не найдено")
         if not event.is_active:
             raise HTTPException(status_code=400, detail="Событие неактивно. Нельзя выставлять оценки.")
+        _require_rater(db, event_id, current)
+        if not _is_participant(db, event_id, target_id):
+            raise HTTPException(status_code=400, detail="Этот студент не участвует в событии")
 
-    # Получаем критерии (с фильтром по событию если указано)
-    criteria_q = db.query(Criterion).filter(Criterion.active.is_(True))
-    if event_id:
-        criteria_q = criteria_q.filter(Criterion.event_id == event_id)
+    # Without an event only global criteria apply, so event scores cannot be touched.
+    criteria_q = db.query(Criterion).filter(Criterion.active.is_(True), Criterion.event_id == event_id)
     active_criteria = {c.id: c for c in criteria_q.all()}
     
     if not active_criteria:
         raise HTTPException(status_code=400, detail="Нет активных критериев")
 
-    # Проверяем, что все оценки не превышают max_score
-    for item in payload.scores:
-        crit = active_criteria.get(item.criterion_id)
-        if crit and item.score > int(crit.max_score):
-            raise HTTPException(
-                status_code=400, 
-                detail=f"Оценка по критерию '{crit.name}' превышает максимум ({int(crit.max_score)})"
-            )
+    _check_scores(payload, active_criteria)
 
     # If the user already evaluated this target, update their latest evaluation instead of creating a new one.
     # Also delete older duplicates (legacy data).
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
         Evaluation.rater_id == current.id, 
-        Evaluation.target_id == target_id
+        or_(
+            Evaluation.target_id == target_id,
+            # Rated by name before this person joined: the same rating, not a second one.
+            and_(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == normalize_full_name(target.full_name)),
+        ),
+        Evaluation.event_id == event_id,
     )
-    if event_id:
-        existing_q = existing_q.filter(Evaluation.event_id == event_id)
     existing = existing_q.order_by(Evaluation.created_at.desc()).all()
 
     eval_row: Evaluation
@@ -455,6 +506,9 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
         for old in existing[1:]:
             db.delete(old)
         eval_row.comment = (payload.comment or "").strip()
+        eval_row.target_id = target_id
+        eval_row.target_name = None
+        eval_row.target_name_normalized = None
         db.add(eval_row)
         db.flush()
     else:
@@ -524,14 +578,8 @@ def create_event_evaluation(
     if not active_criteria:
         raise HTTPException(status_code=400, detail="Нет активных критериев для этого события")
 
-    # Проверяем, что все оценки не превышают max_score
-    for item in payload.scores:
-        crit = active_criteria.get(item.criterion_id)
-        if crit and item.score > int(crit.max_score):
-            raise HTTPException(
-                status_code=400, 
-                detail=f"Оценка по критерию '{crit.name}' превышает максимум ({int(crit.max_score)})"
-            )
+    _require_rater(db, event_id, current)
+    _check_scores(payload, active_criteria)
 
     # Определяем участника
     target_name = (payload.target_name or "").strip()
@@ -543,6 +591,13 @@ def create_event_evaluation(
     # Нельзя оценивать себя
     if target_name_normalized and normalize_full_name(current.full_name) == target_name_normalized:
         raise HTTPException(status_code=400, detail="Нельзя оценивать самого себя")
+
+    registered = db.query(User.full_name).join(EventParticipant, EventParticipant.user_id == User.id)
+    if any(
+        normalize_full_name(full_name) == target_name_normalized
+        for (full_name,) in registered.filter(EventParticipant.event_id == event_id)
+    ):
+        raise HTTPException(status_code=400, detail="Этот участник есть в списке: оцените его из списка")
 
     # Ищем существующую оценку для этого участника от этого оценщика в этом событии
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
@@ -647,12 +702,12 @@ def export_csv(db: Session = Depends(get_db), _: User = Depends(get_current_user
     else:
         # dynamic criteria headers
         criteria_headers = list(data[0].criteria.keys())
-        writer.writerow(["student", "group", *criteria_headers, "overall_mean", "anomaly_count"])
+        writer.writerow(["student", "group", *map(safe_cell, criteria_headers), "overall_mean", "anomaly_count"])
         for row in data:
             writer.writerow(
                 [
-                    row.student_full_name,
-                    row.group,
+                    safe_cell(row.student_full_name),
+                    safe_cell(row.group),
                     *[(row.criteria.get(h) if row.criteria.get(h) is not None else "") for h in criteria_headers],
                     row.overall_mean if row.overall_mean is not None else "",
                     row.anomaly_count,
@@ -679,12 +734,12 @@ def export_xlsx(db: Session = Depends(get_db), _: User = Depends(get_current_use
         ws.append(["student", "group", "overall_mean", "anomaly_count"])
     else:
         criteria_headers = list(data[0].criteria.keys())
-        ws.append(["student", "group", *criteria_headers, "overall_mean", "anomaly_count"])
+        ws.append(["student", "group", *map(safe_cell, criteria_headers), "overall_mean", "anomaly_count"])
         for row in data:
             ws.append(
                 [
-                    row.student_full_name,
-                    row.group,
+                    safe_cell(row.student_full_name),
+                    safe_cell(row.group),
                     *[(row.criteria.get(h) if row.criteria.get(h) is not None else None) for h in criteria_headers],
                     row.overall_mean,
                     row.anomaly_count,

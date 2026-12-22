@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,12 +12,12 @@ class Settings(BaseSettings):
 
     database_url: str = "sqlite:///./app.db"
 
-    jwt_secret: str
+    jwt_secret: str = Field(min_length=1)
     jwt_alg: str = "HS256"
     jwt_expires_min: int = 1440
 
-    admin_login: str
-    admin_password: str
+    admin_login: str = Field(min_length=1)
+    admin_password: str = Field(min_length=1)
 
     cors_origins: str = ""
 

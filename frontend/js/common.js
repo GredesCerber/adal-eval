@@ -74,9 +74,15 @@ export function qsa(sel, root = document) {
   return Array.from(root.querySelectorAll(sel));
 }
 
+// The API sends UTC times without a zone suffix; without one the browser reads them as local.
+export function parseUtc(iso) {
+  const text = String(iso);
+  return new Date(/(Z|[+-]\d\d:?\d\d)$/.test(text) ? text : `${text}Z`);
+}
+
 export function fmtDate(iso) {
   try {
-    return new Date(iso).toLocaleString();
+    return parseUtc(iso).toLocaleString();
   } catch {
     return String(iso);
   }
