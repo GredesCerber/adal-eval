@@ -101,7 +101,7 @@ async function loadEvents() {
 function codeCell(e) {
   if (e.join_code) {
     const origin = e.join_code_from_upgrade ? `<br><span class="muted">${escapeHtml(t('admin.codeFromUpgradeShort'))}</span>` : '';
-    return `<span class="join-code">${escapeHtml(e.join_code)}</span>${origin}`;
+    return `<div><span class="join-code">${escapeHtml(e.join_code)}</span>${origin}</div>`;
   }
   return `<span class="muted">${e.is_active ? escapeHtml(t('admin.noCode')) : '—'}</span>`;
 }
@@ -320,6 +320,12 @@ function initSearchableEventSelect() {
 }
 
 let editingEventId = null;
+let loadedCode = '';       // the code the open form started with
+
+function showCodeOrigin(shown) {
+  qs('#eCodeOrigin').hidden = !shown;
+  qs('#eCode').dataset.hint = shown ? 'eCodeOrigin eCodeHint' : 'eCodeHint';
+}
 
 function openEventModal(id = null) {
   editingEventId = id;
@@ -334,15 +340,16 @@ function openEventModal(id = null) {
     qs('#eDesc').value = e?.description || '';
     qs('#eActive').checked = e?.is_active ?? true;
     qs('#ePublic').checked = e?.ratings_public ?? false;
-    qs('#eCode').value = e?.join_code || '';
-    qs('#eCodeOrigin').hidden = !e?.join_code_from_upgrade;
+    loadedCode = e?.join_code || '';
+    qs('#eCode').value = loadedCode;
+    showCodeOrigin(e?.join_code_from_upgrade);
   } else {
     qs('#eName').value = '';
     qs('#eDesc').value = '';
     qs('#eActive').checked = true;
     qs('#ePublic').checked = false;
     qs('#eCode').value = '';
-    qs('#eCodeOrigin').hidden = true;
+    showCodeOrigin(false);
     suggestCode();
   }
   openModal('eventModal');
@@ -364,6 +371,8 @@ async function saveEvent(event) {
 
     // No suggestion arrived and nobody cleared the field: let the server make the code.
     if (!editingEventId && !body.join_code && !codeChosen) delete body.join_code;
+    // Unchanged here: it may have changed since this page was loaded.
+    if (editingEventId && body.join_code === loadedCode) delete body.join_code;
     if (editingEventId) {
       await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body });
     } else {
@@ -384,7 +393,9 @@ async function suggestCode() {
   const version = codeVersion;
   try {
     const res = await adminReq('/api/admin/events/new-join-code');
-    if (version === codeVersion) qs('#eCode').value = res.join_code;
+    if (version !== codeVersion) return;
+    qs('#eCode').value = res.join_code;
+    showCodeOrigin(false);
   } catch (e) {
     if (version === codeVersion) setStatus(qs('#eStatus'), e.message, true);
   }
@@ -393,6 +404,7 @@ async function suggestCode() {
 function codeEdited() {
   codeVersion += 1;
   codeChosen = true;
+  showCodeOrigin(false);
 }
 
 function removeCode() {

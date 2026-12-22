@@ -6,7 +6,7 @@ Updated: 2026-12-23.
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-PR #2 (languages, UI, results by account, sign-in limit, score visibility) PR #3 (join codes) and PR #4 (names and ratings only for people who share an event) are merged. Branch `feat/codes-for-older-events`: the upgrade gives active events without a join code one. Waits for the owner's review. Nothing was deployed.
+PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes) and PR #4 (names and ratings only for people who share an event) are merged. Branch `feat/codes-for-older-events`: the upgrade gives active events without a join code one. Waits for the owner's review. Nothing was deployed.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 

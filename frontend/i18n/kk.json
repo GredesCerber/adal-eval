@@ -255,7 +255,7 @@
  "field.code": "Қосылу коды",
  "field.join_code": "Қосылу коды",
  "error.join_code_required": "Іс-шараға қосылу кодын енгізіңіз",
- "error.join_code_wrong": "Код қате",
+ "error.join_code_wrong": "Код қате. Оны іс-шараны өткізетін адамнан нақтылаңыз",
  "error.join_code_invalid": "Код 6–12 латын әрпінен немесе саннан тұрады",
  "events.leaveTextCode": "Сіз «{name}» іс-шарасының қатысушысы болмайсыз. Қайта қосылу үшін оның коды керек болады.",
  "admin.noCode": "Қосылу еркін",

@@ -174,10 +174,10 @@ def test_the_event_list_shows_codes_and_explains_the_ones_from_an_upgrade(tmp_pa
         renderEventsTable();
         return qs('#eventsBody').innerHTML.split('</tr>').map(row => row.replace(/<[^>]*>/g, ' '));
     """)
-    newer_first = {name: next(row for row in html if name in row) for name in ("Older", "Newer", "Open")}
-    assert "AUTO22" in newer_first["Older"] and "added by the update" in newer_first["Older"]
-    assert "MINE22" in newer_first["Newer"] and "added by the update" not in newer_first["Newer"]
-    assert "Anyone may join" in newer_first["Open"]
+    rows = {name: next(row for row in html if name in row) for name in ("Older", "Newer", "Open")}
+    assert "AUTO22" in rows["Older"] and "added by the update" in rows["Older"]
+    assert "MINE22" in rows["Newer"] and "added by the update" not in rows["Newer"]
+    assert "Anyone may join" in rows["Open"]
 
 
 def test_a_page_opened_before_the_code_appeared_asks_for_it(tmp_path):
@@ -203,3 +203,19 @@ def test_leaving_an_event_with_a_code_warns_about_the_way_back(tmp_path):
     """)
     assert "join code" in texts[0] and "Coded" in texts[0]
     assert "join code" not in texts[1] and "Open" in texts[1]
+
+
+def test_saving_an_event_sends_the_code_only_when_it_was_changed_here(tmp_path):
+    bodies = run_js(tmp_path, "admin.js", """
+        const bodies = [];
+        adminReq = async (path, opts) => { if (opts?.body) bodies.push(opts.body); return []; };
+        openModal = closeModal = () => {};
+        const older = { id: 7, name: 'Older', is_active: true, join_code: null };
+        const save = async (change) => { events = [older]; openEventModal(7); change(); await saveEvent(); };
+        await save(() => { qs('#eName').value = 'Renamed'; });
+        await save(() => { qs('#eCode').value = 'MINE22'; codeEdited(); });
+        older.join_code = 'MINE22';
+        await save(removeCode);
+        return bodies.map(body => body.join_code ?? 'left out');
+    """)
+    assert bodies == ["left out", "MINE22", ""]

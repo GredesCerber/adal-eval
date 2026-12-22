@@ -267,7 +267,7 @@
  "field.code": "Код для входа",
  "field.join_code": "Код для входа",
  "error.join_code_required": "Введите код для входа в событие",
- "error.join_code_wrong": "Неверный код",
+ "error.join_code_wrong": "Неверный код. Уточните его у того, кто проводит событие",
  "error.join_code_invalid": "Код — от 6 до 12 латинских букв или цифр",
  "events.leaveTextCode": "Вы перестанете быть участником события «{name}». Чтобы вернуться, понадобится его код.",
  "admin.noCode": "Вход свободный",
