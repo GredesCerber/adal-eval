@@ -19,6 +19,7 @@ let currentTargetName = null;
 let dialogEvals = null;   // ratings shown in the open rating dialog, once loaded
 let shownDetail = null;   // row behind the open details dialog
 let confirmTexts = null;
+let joiningEvent = null;  // event behind the open join dialog
 
 // ==================== HELPERS ====================
 
@@ -129,8 +130,12 @@ function renderEventsGrid() {
   grid.innerHTML = section(active, 'events.active') + section(inactive, 'events.archive');
 
   const nameOf = (id) => events.find(e => e.id === id)?.name;
-  qsa('button[data-join]', grid).forEach(btn => btn.addEventListener('click', () => confirmAction(
-    () => [t('events.joinTitle'), t('events.joinText', { name: nameOf(+btn.dataset.join) })], () => joinEvent(+btn.dataset.join))));
+  qsa('button[data-join]', grid).forEach(btn => btn.addEventListener('click', () => {
+    const event = events.find(e => e.id === +btn.dataset.join);
+    if (event?.needs_code) openJoinModal(event);
+    else confirmAction(
+      () => [t('events.joinTitle'), t('events.joinText', { name: nameOf(+btn.dataset.join) })], () => joinEvent(+btn.dataset.join));
+  }));
   qsa('button[data-leave]', grid).forEach(btn => btn.addEventListener('click', () => confirmAction(
     () => [t('events.leaveTitle'), t('events.leaveText', { name: nameOf(+btn.dataset.leave) })], () => leaveEvent(+btn.dataset.leave))));
 }
@@ -241,15 +246,47 @@ function initResultsEventSelect() {
   });
 }
 
+async function afterJoining() {
+  toast(t('events.joinedToast'), 'success');
+  await loadEvents();
+  await loadCriteria();
+  await loadStudents();
+}
+
 async function joinEvent(eventId) {
   try {
     await api(`/api/events/${eventId}/join`, { method: 'POST' });
-    toast(t('events.joinedToast'), 'success');
-    await loadEvents();
-    await loadCriteria();
-    await loadStudents();
+    await afterJoining();
   } catch (e) {
     toast(e.message, 'error');
+    if (e.code === 'join_code_required') await loadEvents(); // a code was set after the list was loaded
+  }
+}
+
+function showJoinText() {
+  qs('#joinText').textContent = t('events.joinCodeText', { name: joiningEvent.name });
+}
+
+function openJoinModal(event) {
+  joiningEvent = event;
+  showJoinText();
+  qs('#joinCode').value = '';
+  setStatus(qs('#joinStatus'), '');
+  openModal('joinModal');
+  qs('#joinCode').focus();
+}
+
+async function submitJoinCode(submit) {
+  submit.preventDefault();
+  if (!validateForm(qs('#joinForm'))) return;
+  const status = qs('#joinStatus');
+  setStatus(status, '');
+  try {
+    await api(`/api/events/${joiningEvent.id}/join`, { method: 'POST', body: { code: qs('#joinCode').value } });
+    closeModal('joinModal');
+    await afterJoining();
+  } catch (e) {
+    showError(status, e, { join_code_wrong: qs('#joinCode'), join_code_required: qs('#joinCode') });
   }
 }
 
@@ -644,6 +681,7 @@ async function redraw() {
   }
   if (open('detailModal') && shownDetail) await openDetailModal(shownDetail.row, shownDetail.eventId);
   if (open('confirmModal') && confirmTexts) showConfirmTexts();
+  if (open('joinModal') && joiningEvent) showJoinText();
 }
 
 // ==================== BINDINGS ====================
@@ -694,6 +732,8 @@ function bindUi() {
   qs('#profileForm').addEventListener('submit', updateProfile);
   qs('#passForm').addEventListener('submit', changePassword);
   qs('#evalForm').addEventListener('submit', submitEvaluation);
+  qs('#joinForm').addEventListener('submit', submitJoinCode);
+  qs('#joinCancel').addEventListener('click', () => closeModal('joinModal'));
 
   qs('#confirmCancel').addEventListener('click', () => closeModal('confirmModal'));
   qs('#confirmOk').addEventListener('click', async () => {

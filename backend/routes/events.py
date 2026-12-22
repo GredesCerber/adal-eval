@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends
+import secrets
+from typing import Optional
+
+from fastapi import APIRouter, Body, Depends, Request
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -8,6 +11,8 @@ from ..audit import write_audit
 from ..database import get_db
 from ..errors import fail
 from ..deps import get_current_user, require_admin
+from ..joincode import new_code, normalize_code, valid_code
+from ..limiter import clear, register_attempt
 from ..models import Criterion, Event, EventParticipant, User
 from ..schemas import (
     CriterionCreate,
@@ -16,6 +21,8 @@ from ..schemas import (
     EventParticipantPublic,
     EventPublic,
     EventUpdate,
+    JoinRequest,
+    ParticipantAdd,
     EventWithParticipation,
 )
 
@@ -60,6 +67,7 @@ def list_events(
             description=e.description or "",
             is_active=e.is_active,
             is_joined=e.id in joined_ids,
+            needs_code=e.join_code is not None,
             participants_count=counts.get(e.id, 0),
             created_at=e.created_at,
         )
@@ -91,6 +99,8 @@ def get_event(
 @router.post("/{event_id}/join", response_model=dict)
 def join_event(
     event_id: int,
+    request: Request,
+    payload: Optional[JoinRequest] = Body(default=None),
     db: Session = Depends(get_db),
     current: User = Depends(get_current_user),
 ):
@@ -107,7 +117,17 @@ def join_event(
     ).first()
     if existing:
         raise fail("already_joined")
-    
+
+    if event.join_code:
+        code = normalize_code(payload.code if payload else "")
+        if not code:
+            raise fail("join_code_required")
+        account = f"join:{event.id}:{current.id}"
+        register_attempt(account, request)
+        if not secrets.compare_digest(code.encode(), event.join_code.encode()):
+            raise fail("join_code_wrong")
+        clear(account, request)
+
     participant = EventParticipant(event_id=event_id, user_id=current.id)
     db.add(participant)
     db.commit()
@@ -224,12 +244,29 @@ def admin_list_events(
             "description": e.description or "",
             "is_active": e.is_active,
             "ratings_public": e.ratings_public,
+            "join_code": e.join_code,
             "participants_count": counts.get(e.id, 0),
             "created_at": e.created_at,
             "updated_at": e.updated_at,
         }
         for e in events
     ]
+
+
+def _chosen_code(text: str) -> Optional[str]:
+    """What the administrator typed: empty removes the code."""
+    code = normalize_code(text)
+    if not code:
+        return None
+    if not valid_code(code):
+        raise fail("join_code_invalid")
+    return code
+
+
+@admin_router.get("/new-join-code", response_model=dict)
+def admin_new_join_code(ip: str = Depends(require_admin)):
+    """A random code to put into the form; nothing is saved."""
+    return {"join_code": new_code()}
 
 
 @admin_router.post("", response_model=dict)
@@ -244,6 +281,7 @@ def admin_create_event(
         description=(payload.description or "").strip(),
         is_active=payload.is_active,
         ratings_public=payload.ratings_public,
+        join_code=new_code() if payload.join_code is None else _chosen_code(payload.join_code),
     )
     db.add(event)
     db.flush()
@@ -255,7 +293,8 @@ def admin_create_event(
         action="create",
         entity_type="event",
         entity_id=event.id,
-        after={"name": event.name, "is_active": event.is_active, "ratings_public": event.ratings_public},
+        after={"name": event.name, "is_active": event.is_active, "ratings_public": event.ratings_public,
+               "has_join_code": event.join_code is not None},
         ip=ip,
     )
     db.commit()
@@ -275,8 +314,10 @@ def admin_update_event(
     if not event:
         raise fail("event_not_found")
     
-    before = {"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public}
-    
+    before = {"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public,
+              "has_join_code": event.join_code is not None}
+    old_code = event.join_code
+
     if payload.name is not None:
         event.name = payload.name.strip()
     if payload.description is not None:
@@ -285,6 +326,8 @@ def admin_update_event(
         event.is_active = payload.is_active
     if payload.ratings_public is not None:
         event.ratings_public = payload.ratings_public
+    if payload.join_code is not None:
+        event.join_code = _chosen_code(payload.join_code)
     
     write_audit(
         db,
@@ -294,7 +337,8 @@ def admin_update_event(
         entity_type="event",
         entity_id=event.id,
         before=before,
-        after={"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public},
+        after={"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public,
+               "has_join_code": event.join_code is not None, "join_code_changed": event.join_code != old_code},
         ip=ip,
     )
     db.add(event)
@@ -326,6 +370,27 @@ def admin_delete_event(
         after=None,
         ip=ip,
     )
+    db.commit()
+    return {"ok": True}
+
+
+@admin_router.post("/{event_id}/participants", response_model=dict)
+def admin_add_participant(
+    event_id: int,
+    payload: ParticipantAdd = Body(...),
+    ip: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """Add a student to an event without the join code."""
+    if not db.get(Event, event_id):
+        raise fail("event_not_found")
+    if not db.get(User, payload.user_id):
+        raise fail("user_not_found")
+    if db.query(EventParticipant.id).filter_by(event_id=event_id, user_id=payload.user_id).first():
+        raise fail("already_joined")
+    db.add(EventParticipant(event_id=event_id, user_id=payload.user_id))
+    write_audit(db, actor_type="admin", actor_user_id=None, action="add_participant", entity_type="event",
+                entity_id=event_id, after={"user_id": payload.user_id}, ip=ip)
     db.commit()
     return {"ok": True}
 
