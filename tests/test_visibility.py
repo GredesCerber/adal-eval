@@ -4,7 +4,7 @@ from __future__ import annotations
 import sqlite3
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 
 
 @pytest.fixture()
@@ -78,10 +78,10 @@ def test_an_older_database_gains_the_column_and_its_events_stay_closed(tmp_path)
     assert read(path, "SELECT name, ratings_public FROM events") == [("Old event", 0)]
 
 
-def test_events_an_earlier_upgrade_opened_are_closed_unless_the_administrator_opened_them(tmp_path):
+@pytest.mark.parametrize("default", ["TRUE", "1"])
+def test_events_an_earlier_upgrade_opened_are_closed_unless_the_administrator_opened_them(tmp_path, default):
     """The first version of this column opened every existing event by itself."""
-    path = old_database(tmp_path, OLD_EVENTS + """
-        ALTER TABLE events ADD COLUMN ratings_public BOOLEAN NOT NULL DEFAULT TRUE;
+    path = old_database(tmp_path, OLD_EVENTS + f"ALTER TABLE events ADD COLUMN ratings_public BOOLEAN NOT NULL DEFAULT {default};" + """
         INSERT INTO events VALUES (2, 'Renamed only', '', 1, '2024-01-01', '2024-01-01', 1);
         INSERT INTO events VALUES (3, 'Opened later', '', 1, '2024-01-01', '2024-01-01', 1);
         INSERT INTO events VALUES (4, 'Created open', '', 1, '2024-01-01', '2024-01-01', 1);
@@ -107,6 +107,13 @@ def test_events_an_earlier_upgrade_opened_are_closed_unless_the_administrator_op
 def test_an_event_opened_by_the_administrator_stays_open_after_a_restart(client, api, rated):
     from backend.database import engine
     from backend.migrations import migrate
+
+    with engine.begin() as connection:  # the column as the earlier upgrade left it
+        connection.execute(text("ALTER TABLE events DROP COLUMN ratings_public"))
+        connection.execute(text("ALTER TABLE events ADD COLUMN ratings_public BOOLEAN NOT NULL DEFAULT TRUE"))
+    assert all(seen_by(client, rated["outsider"], rated))
+    migrate(engine)
+    assert not any(seen_by(client, rated["outsider"], rated))
 
     api.admin("PATCH", f"/api/admin/events/{rated['event']['id']}", json={"ratings_public": True})
     migrate(engine)

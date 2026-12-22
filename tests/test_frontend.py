@@ -141,7 +141,7 @@ def test_results_tell_a_student_without_events_to_join_one(tmp_path):
         await loadResults();
         return qs('#resultsBody').innerHTML;
     """)
-    assert "Join an event on the Events tab" in html
+    assert "Join one on the Events tab" in html
 
 
 def test_losing_access_clears_the_list_and_refreshes_the_events(tmp_path):

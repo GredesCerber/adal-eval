@@ -104,7 +104,7 @@
  },
  "results.title": "Results",
  "results.pickEvent": "Choose an event",
- "results.noEvents": "Join an event on the Events tab to see its results",
+ "results.noEvents": "Results are shown for active events you take part in. Join one on the Events tab",
  "results.sortBy": "Sort by",
  "results.order": "Order",
  "results.byName": "By name",

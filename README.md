@@ -21,7 +21,7 @@ A peer-assessment platform for students. An administrator creates events with sc
 - **Administrator:** events, criteria with a maximum score, users (create, edit, disable, reset password, delete), all evaluations in a detailed view or a per-person report, spreadsheet export, bulk delete for one event.
 - **Rules enforced by the server:** only participants of an active event can rate, only participants can be rated, nobody rates themselves, scores stay within the criterion's maximum.
 - **Join codes:** a new event gets a six-character code (no look-alike characters) that a student enters to join; the administrator can set, replace or remove it. Events created before this have none.
-- **Privacy:** students see the names of people they share an event with, and nobody else's. An event shows who gave which score to its participants only, unless the administrator opens its ratings to every signed-in user.
+- **Privacy:** the student list and participant lists show only people from the student's own events. An event shows who gave which score to its participants only, unless the administrator opens its ratings, with the names in them, to every signed-in user.
 - **Interface:** light and dark theme, works on a phone (tables become cards), keyboard use and field-level form errors.
 - **Sign-in limit:** 10 attempts per account and address (100 per address) in 15 minutes.
 - **API only (no screen):** audit log of admin actions, z-score anomaly flags, CSV/XLSX exports, correction of a single score.

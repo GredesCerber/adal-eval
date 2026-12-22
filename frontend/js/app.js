@@ -306,11 +306,14 @@ async function loadCriteria() {
 }
 
 // The administrator removed this student while the page was open.
-async function movedToAnotherEvent() {
-  const lost = currentEvent.id;
+async function movedToAnotherEvent(lost) {
   await loadEvents();
   if (!currentEvent || currentEvent.id === lost) return false;
-  await loadCriteria();
+  try {
+    await loadCriteria();
+  } catch {
+    return false;
+  }
   await loadStudents();
   return true;
 }
@@ -318,12 +321,13 @@ async function movedToAnotherEvent() {
 async function loadStudents() {
   if (!currentEvent) return;
 
+  const eventId = currentEvent.id;
   const status = qs('#evalStatus');
   setStatus(status, t('common.loading'));
   try {
     const q = qs('#studentQ').value.trim().toLowerCase();
     const group = normalizeGroupValue(qs('#studentGroup')).toLowerCase();
-    const participants = await api(`/api/events/${currentEvent.id}/participants`);
+    const participants = await api(`/api/events/${eventId}/participants`);
 
     // You cannot rate yourself, so you are not listed.
     const filtered = participants.filter(p => p.user_id !== me?.id
@@ -346,7 +350,7 @@ async function loadStudents() {
     setStatus(status, t('events.participants', { count: filtered.length }));
   } catch (e) {
     qs('#studentsBody').innerHTML = '';
-    if (e.code === 'join_first' && await movedToAnotherEvent()) toast(e.message, 'error');
+    if (e.code === 'join_first' && await movedToAnotherEvent(eventId)) toast(e.message, 'error');
     else setStatus(status, e.message, true);
   }
 }

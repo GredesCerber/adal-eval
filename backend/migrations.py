@@ -42,8 +42,9 @@ def _close_events_opened_by_upgrade(engine: Engine, *, has_audit_log: bool) -> N
         opened = _opened_by_administrator(connection) if has_audit_log else set()
         public = connection.execute(text("SELECT id FROM events WHERE ratings_public")).scalars().all()
         for event_id in set(public) - opened:
-            connection.execute(text("UPDATE events SET ratings_public = FALSE WHERE id = :id"), {"id": event_id})
-            if has_audit_log:
+            closed = connection.execute(
+                text("UPDATE events SET ratings_public = FALSE WHERE id = :id AND ratings_public"), {"id": event_id})
+            if has_audit_log and closed.rowcount:  # 0: another process started at the same time
                 connection.execute(insert(AuditLog).values(
                     actor_type="system", action="update", entity_type="event", entity_id=event_id,
                     before_json=json.dumps({"ratings_public": True}), after_json=json.dumps({"ratings_public": False}),
@@ -64,6 +65,6 @@ def migrate(engine: Engine) -> None:
         if "join_code" not in columns:
             # Empty for events that already exist: joining them needs no code, as before.
             connection.execute(text("ALTER TABLE events ADD COLUMN join_code VARCHAR(16)"))
-    # An earlier version added the column with this default, which opened every existing event.
-    if str(columns.get("ratings_public", {}).get("default")).upper() == "TRUE":
+    # Earlier versions added the column with one of these defaults, which opened every existing event.
+    if str(columns.get("ratings_public", {}).get("default")).upper() in ("TRUE", "1"):
         _close_events_opened_by_upgrade(engine, has_audit_log="audit_logs" in inspector.get_table_names())

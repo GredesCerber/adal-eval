@@ -54,5 +54,5 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 
 ## Next steps
 1. Owner reviews the data access pull request.
-2. Owner decides: join codes for older active events at upgrade (today anyone with an account can join them); sign-up by a code or with approval (today open).
+2. Owner decides on join codes for events created before the codes and on the sign-up rules.
 3. A native speaker reads `frontend/i18n/kk.json`.
