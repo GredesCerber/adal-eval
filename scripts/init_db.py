@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from sqlalchemy import inspect, literal, select
+
 from backend.database import SessionLocal, engine
 from backend.migrations import migrate
 from backend.models import Base, Criterion, Evaluation, EvaluationScore, Event, User
@@ -163,11 +165,29 @@ def _seed_evaluations(db, *, users: list[User], criteria: list[Criterion], event
     db.add(EvaluationScore(evaluation_id=e.id, criterion_id=crit.id, score=float(int(crit.max_score))))
 
 
+def _has_data() -> bool:
+    """Looks at rows only: an older database may lack some of today's tables and columns."""
+    existing = set(inspect(engine).get_table_names())
+    with engine.connect() as connection:
+        return any(
+            connection.execute(select(literal(1)).select_from(table).limit(1)).first()
+            for table in Base.metadata.sorted_tables if table.name in existing
+        )
+
+
 def main(argv: list[str] | None = None) -> None:
     global _LANG
     parser = argparse.ArgumentParser(description="Create the tables and load demo data.")
     parser.add_argument("--lang", choices=("ru", "en"), default="ru", help="language of the demo data")
-    _LANG = parser.parse_args(argv).lang
+    parser.add_argument("--demo", action="store_true",
+                        help="add the demo data to a database that already has data")
+    args = parser.parse_args(argv)
+    _LANG = args.lang
+
+    # Before anything is created or upgraded: a refusal must leave the database as it was.
+    if not args.demo and _has_data():
+        sys.exit("This database already has data. The demo accounts have a public password, so nothing was changed. "
+                 "Only for a local trial: run again with --demo.")
 
     Base.metadata.create_all(bind=engine)
     migrate(engine)
