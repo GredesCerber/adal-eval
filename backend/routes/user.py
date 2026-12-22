@@ -35,7 +35,7 @@ from ..schemas import (
     UserSelfUpdate,
 )
 from ..security import create_user_token, hash_password, verify_password
-from ..services import clamp_score, evaluation_to_dict, get_stats_for_target, safe_cell
+from ..services import clamp_score, evaluation_to_dict, get_stats_for_target, safe_cell, visible_to
 
 
 router = APIRouter(prefix="/api", tags=["user"])
@@ -75,6 +75,7 @@ def _criteria_labels(criteria: list[Criterion]) -> dict[int, str]:
 def _compute_results(
     *,
     db: Session,
+    viewer_id: int,
     event_id: Optional[int] = None,
     q: Optional[str] = None,
     group: Optional[str] = None,
@@ -82,7 +83,7 @@ def _compute_results(
     order: str = "asc",
 ) -> list[ResultsRow]:
     """
-    Вычисляет итоговую таблицу с агрегацией по нормализованному ФИО.
+    Results table: one row per account, and one per name for people without an account.
     
     Для каждого уникального ФИО (нормализованного):
     - Средний ИТОГО = avg по суммарным баллам всех оценок
@@ -104,7 +105,7 @@ def _compute_results(
     evals_base = db.query(Evaluation).options(
         joinedload(Evaluation.target),
         joinedload(Evaluation.scores).joinedload(EvaluationScore.criterion)
-    )
+    ).filter(visible_to(viewer_id))
     if event_id:
         evals_base = evals_base.filter(Evaluation.event_id == event_id)
 
@@ -147,18 +148,21 @@ def _compute_results(
             continue
 
         normalized = normalize_full_name(full_name)
-        
+        key = f"u:{student_id}" if student_id else f"n:{normalized}"
+
         # Фильтр по поиску
         if q:
             q_lower = q.strip().lower()
             if q_lower not in normalized and q_lower not in full_name.lower():
                 continue
 
-        data = grouped[normalized]
+        data = grouped[key]
         if not data["display_name"]:
             data["display_name"] = full_name
             data["student_id"] = student_id
             data["group"] = student_group
+            data["normalized"] = normalized
+            data["nickname"] = e.target.nickname if e.target else None
 
         data["evaluations"].append(e)
         data["raters"].add(e.rater_id)
@@ -166,7 +170,7 @@ def _compute_results(
     # Формируем результаты
     out: list[ResultsRow] = []
     
-    for normalized, data in grouped.items():
+    for key, data in grouped.items():
         evals = data["evaluations"]
         if not evals:
             continue
@@ -195,7 +199,7 @@ def _compute_results(
         # Подсчёт аномалий
         anomaly_count = 0
         if data["student_id"]:
-            stats = get_stats_for_target(db, target_id=data["student_id"])
+            stats = get_stats_for_target(db, target_id=data["student_id"], viewer_id=viewer_id, event_id=event_id)
             for e in evals:
                 for s in e.scores:
                     stat = stats.get(int(s.criterion_id))
@@ -207,7 +211,9 @@ def _compute_results(
 
         out.append(
             ResultsRow(
-                normalized_name=normalized,
+                key=key,
+                normalized_name=data["normalized"],
+                nickname=data["nickname"],
                 display_name=data["display_name"],
                 student_id=data["student_id"],
                 student_full_name=data["display_name"],
@@ -234,16 +240,24 @@ def _compute_results(
 
 def _get_results_detail(
     db: Session,
-    normalized_name: str,
+    key: str,
+    viewer_id: int,
     event_id: Optional[int] = None,
 ) -> list[ResultsDetailRow]:
-    """Получить детальные оценки для конкретного ФИО."""
+    """The individual ratings behind one row of the results."""
     evals_q = db.query(Evaluation).options(
         joinedload(Evaluation.rater),
-        joinedload(Evaluation.target),
         joinedload(Evaluation.scores).joinedload(EvaluationScore.criterion)
-    )
-    
+    ).filter(visible_to(viewer_id))
+
+    kind, _, value = key.partition(":")
+    if kind == "u" and value.isdigit():
+        evals_q = evals_q.filter(Evaluation.target_id == int(value))
+    elif kind == "n":
+        evals_q = evals_q.filter(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == value)
+    else:
+        return []
+
     if event_id:
         evals_q = evals_q.filter(Evaluation.event_id == event_id)
     
@@ -251,17 +265,6 @@ def _get_results_detail(
     
     out: list[ResultsDetailRow] = []
     for e in all_evals:
-        # Определяем ФИО
-        if e.target:
-            full_name = e.target.full_name
-        elif e.target_name:
-            full_name = e.target_name
-        else:
-            continue
-        
-        if normalize_full_name(full_name) != normalized_name:
-            continue
-        
         scores_dict: dict[str, float] = {}
         total = 0.0
         for s in e.scores:
@@ -431,12 +434,12 @@ def student_evaluations(
     if not target:
         raise fail("student_not_found")
 
-    stats = get_stats_for_target(db, target_id=target_id)
+    stats = get_stats_for_target(db, target_id=target_id, viewer_id=current.id, event_id=event_id)
     # keep only latest evaluation per rater to avoid clutter
     evals_q = (
         db.query(Evaluation)
         .options(joinedload(Evaluation.rater), joinedload(Evaluation.scores).joinedload(EvaluationScore.criterion))
-        .filter(Evaluation.target_id == target_id)
+        .filter(Evaluation.target_id == target_id, visible_to(current.id))
     )
     if event_id is not None:
         evals_q = evals_q.filter(Evaluation.event_id == event_id)
@@ -486,14 +489,17 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
 
     # If the user already evaluated this target, update their latest evaluation instead of creating a new one.
     # Also delete older duplicates (legacy data).
+    name = normalize_full_name(target.full_name)
+    people = db.query(User.full_name)
+    if event_id is not None:
+        people = people.join(EventParticipant, EventParticipant.user_id == User.id).filter(EventParticipant.event_id == event_id)
+    same_rating = Evaluation.target_id == target_id
+    if sum(normalize_full_name(full_name) == name for (full_name,) in people) == 1:
+        # Rated by name before this person joined: the same rating, not a second one.
+        same_rating = or_(same_rating, and_(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == name))
+
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
-        Evaluation.rater_id == current.id, 
-        or_(
-            Evaluation.target_id == target_id,
-            # Rated by name before this person joined: the same rating, not a second one.
-            and_(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == normalize_full_name(target.full_name)),
-        ),
-        Evaluation.event_id == event_id,
+        Evaluation.rater_id == current.id, same_rating, Evaluation.event_id == event_id
     )
     existing = existing_q.order_by(Evaluation.created_at.desc()).all()
 
@@ -658,53 +664,45 @@ def create_event_evaluation(
 @router.get("/results", response_model=list[ResultsRow])
 def results(
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current: User = Depends(get_current_user),
     event_id: Optional[int] = None,
     q: Optional[str] = None,
     group: Optional[str] = None,
     sort: str = "name",
     order: str = "asc",
 ):
-    """
-    Итоговая таблица с агрегацией по нормализованному ФИО.
-    
-    Каждая строка — уникальное ФИО:
-    - overall_mean: средний ИТОГО (avg по суммарным баллам)
-    - raters_count: количество уникальных оценщиков
-    """
-    return _compute_results(db=db, event_id=event_id, q=q, group=group, sort=sort, order=order)
+    """One row per account, and one per typed name for people without an account."""
+    return _compute_results(db=db, viewer_id=current.id, event_id=event_id, q=q, group=group, sort=sort, order=order)
 
 
 @router.get("/results/detail", response_model=list[ResultsDetailRow])
 def results_detail(
-    normalized_name: str,
+    key: str,
     db: Session = Depends(get_db),
-    _: User = Depends(get_current_user),
+    current: User = Depends(get_current_user),
     event_id: Optional[int] = None,
 ):
-    """
-    Детальные оценки для конкретного ФИО (раскрытие строки).
-    Возвращает все отдельные оценки/оценщиков.
-    """
-    return _get_results_detail(db, normalized_name, event_id)
+    """The individual ratings behind one row; `key` comes from that row."""
+    return _get_results_detail(db, key, current.id, event_id)
 
 
 @router.get("/results/export/csv")
-def export_csv(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    data = _compute_results(db=db)
+def export_csv(db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    data = _compute_results(db=db, viewer_id=current.id)
 
     output = io.StringIO()
     writer = csv.writer(output)
     if not data:
-        writer.writerow(["student", "group", "overall_mean", "anomaly_count"])
+        writer.writerow(["student", "account_id", "group", "overall_mean", "anomaly_count"])
     else:
         # dynamic criteria headers
         criteria_headers = list(data[0].criteria.keys())
-        writer.writerow(["student", "group", *map(safe_cell, criteria_headers), "overall_mean", "anomaly_count"])
+        writer.writerow(["student", "account_id", "group", *map(safe_cell, criteria_headers), "overall_mean", "anomaly_count"])
         for row in data:
             writer.writerow(
                 [
                     safe_cell(row.student_full_name),
+                    row.student_id or "",
                     safe_cell(row.group),
                     *[(row.criteria.get(h) if row.criteria.get(h) is not None else "") for h in criteria_headers],
                     row.overall_mean if row.overall_mean is not None else "",
@@ -721,22 +719,23 @@ def export_csv(db: Session = Depends(get_db), _: User = Depends(get_current_user
 
 
 @router.get("/results/export/xlsx")
-def export_xlsx(db: Session = Depends(get_db), _: User = Depends(get_current_user)):
-    data = _compute_results(db=db)
+def export_xlsx(db: Session = Depends(get_db), current: User = Depends(get_current_user)):
+    data = _compute_results(db=db, viewer_id=current.id)
 
     wb = Workbook()
     ws = wb.active
     ws.title = "Results"
 
     if not data:
-        ws.append(["student", "group", "overall_mean", "anomaly_count"])
+        ws.append(["student", "account_id", "group", "overall_mean", "anomaly_count"])
     else:
         criteria_headers = list(data[0].criteria.keys())
-        ws.append(["student", "group", *map(safe_cell, criteria_headers), "overall_mean", "anomaly_count"])
+        ws.append(["student", "account_id", "group", *map(safe_cell, criteria_headers), "overall_mean", "anomaly_count"])
         for row in data:
             ws.append(
                 [
                     safe_cell(row.student_full_name),
+                    row.student_id,
                     safe_cell(row.group),
                     *[(row.criteria.get(h) if row.criteria.get(h) is not None else None) for h in criteria_headers],
                     row.overall_mean,

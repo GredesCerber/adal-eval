@@ -82,6 +82,7 @@ def get_event(
         name=event.name,
         description=event.description or "",
         is_active=event.is_active,
+        ratings_public=event.ratings_public,
         created_at=event.created_at,
         updated_at=event.updated_at,
     )
@@ -222,6 +223,7 @@ def admin_list_events(
             "name": e.name,
             "description": e.description or "",
             "is_active": e.is_active,
+            "ratings_public": e.ratings_public,
             "participants_count": counts.get(e.id, 0),
             "created_at": e.created_at,
             "updated_at": e.updated_at,
@@ -241,6 +243,7 @@ def admin_create_event(
         name=payload.name.strip(),
         description=(payload.description or "").strip(),
         is_active=payload.is_active,
+        ratings_public=payload.ratings_public,
     )
     db.add(event)
     db.flush()
@@ -252,7 +255,7 @@ def admin_create_event(
         action="create",
         entity_type="event",
         entity_id=event.id,
-        after={"name": event.name, "is_active": event.is_active},
+        after={"name": event.name, "is_active": event.is_active, "ratings_public": event.ratings_public},
         ip=ip,
     )
     db.commit()
@@ -272,7 +275,7 @@ def admin_update_event(
     if not event:
         raise fail("event_not_found")
     
-    before = {"name": event.name, "description": event.description, "is_active": event.is_active}
+    before = {"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public}
     
     if payload.name is not None:
         event.name = payload.name.strip()
@@ -280,6 +283,8 @@ def admin_update_event(
         event.description = payload.description.strip()
     if payload.is_active is not None:
         event.is_active = payload.is_active
+    if payload.ratings_public is not None:
+        event.ratings_public = payload.ratings_public
     
     write_audit(
         db,
@@ -289,7 +294,7 @@ def admin_update_event(
         entity_type="event",
         entity_id=event.id,
         before=before,
-        after={"name": event.name, "description": event.description, "is_active": event.is_active},
+        after={"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public},
         ip=ip,
     )
     db.add(event)

@@ -11,6 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.database import SessionLocal, engine
+from backend.migrations import migrate
 from backend.models import Base, Criterion, Evaluation, EvaluationScore, Event, User
 from backend.security import hash_password
 from backend.services import clamp_score
@@ -168,6 +169,7 @@ def main(argv: list[str] | None = None) -> None:
     _LANG = parser.parse_args(argv).lang
 
     Base.metadata.create_all(bind=engine)
+    migrate(engine)
 
     db = SessionLocal()
     try:

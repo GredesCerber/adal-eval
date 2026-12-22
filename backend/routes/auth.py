@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..errors import fail
+from ..limiter import clear, register_attempt
 from ..models import User
 from ..schemas import LoginRequest, RegisterRequest, TokenResponse
 from ..security import create_user_token, hash_password, verify_password
@@ -33,7 +34,8 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    register_attempt(payload.nickname, request)
     user = db.query(User).filter(User.nickname == payload.nickname).first()
     if not user or not user.is_active:
         raise fail("bad_credentials")
@@ -41,5 +43,6 @@ def login(payload: LoginRequest, db: Session = Depends(get_db)):
     if not verify_password(payload.password, user.password_hash):
         raise fail("bad_credentials")
 
+    clear(payload.nickname, request)
     token = create_user_token(user_id=user.id, password_hash=user.password_hash)
     return TokenResponse(access_token=token)

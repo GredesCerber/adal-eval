@@ -242,5 +242,8 @@
  "error.not_a_participant": "This student has not joined the event",
  "error.target_name_required": "Enter the participant's name",
  "error.in_participant_list": "This person is on the participant list: rate them from the list",
- "error.criterion_exists": "A criterion with this name already exists"
+ "error.criterion_exists": "A criterion with this name already exists",
+ "results.external": "no account",
+ "admin.ratingsPublic": "Show who rated whom to all signed-in users, not only participants",
+ "error.too_many_attempts": "Too many sign-in attempts, try again in {minutes} min"
 }
