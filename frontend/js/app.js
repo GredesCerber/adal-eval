@@ -305,6 +305,16 @@ async function loadCriteria() {
   criteria = await api(`/api/events/${currentEvent.id}/criteria`);
 }
 
+// The administrator removed this student while the page was open.
+async function movedToAnotherEvent() {
+  const lost = currentEvent.id;
+  await loadEvents();
+  if (!currentEvent || currentEvent.id === lost) return false;
+  await loadCriteria();
+  await loadStudents();
+  return true;
+}
+
 async function loadStudents() {
   if (!currentEvent) return;
 
@@ -335,7 +345,9 @@ async function loadStudents() {
 
     setStatus(status, t('events.participants', { count: filtered.length }));
   } catch (e) {
-    setStatus(status, e.message, true);
+    qs('#studentsBody').innerHTML = '';
+    if (e.code === 'join_first' && await movedToAnotherEvent()) toast(e.message, 'error');
+    else setStatus(status, e.message, true);
   }
 }
 
@@ -488,7 +500,7 @@ async function loadResults() {
   const eventId = qs('#resultsEvent').value;
   if (!eventId) {
     qs('#resultsHead').innerHTML = '';
-    qs('#resultsBody').innerHTML = emptyRow(1, t('results.pickEvent'));
+    qs('#resultsBody').innerHTML = emptyRow(1, t(getResultsEvents().length ? 'results.pickEvent' : 'results.noEvents'));
     setStatus(status, '');
     return;
   }
