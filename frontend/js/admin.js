@@ -314,6 +314,8 @@ let editingEventId = null;
 
 function openEventModal(id = null) {
   editingEventId = id;
+  codeVersion += 1;
+  codeChosen = false;
   qs('#eTitle').textContent = t(id ? 'admin.editEvent' : 'admin.newEvent');
   setStatus(qs('#eStatus'), '');
   
@@ -349,10 +351,8 @@ async function saveEvent(event) {
       join_code: qs('#eCode').value
     };
 
-    if (!editingEventId && codeRequest) {
-      await codeRequest;
-      body.join_code = qs('#eCode').value;
-    }
+    // No suggestion arrived and nobody cleared the field: let the server make the code.
+    if (!editingEventId && !body.join_code && !codeChosen) delete body.join_code;
     if (editingEventId) {
       await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body });
     } else {
@@ -366,13 +366,27 @@ async function saveEvent(event) {
   }
 }
 
-let codeRequest = null;
+let codeVersion = 0;      // changes with every opened form and every edit of the field
+let codeChosen = false;   // the administrator typed, erased or removed the code
 
-function suggestCode() {
-  codeRequest = adminReq('/api/admin/events/new-join-code')
-    .then(res => { qs('#eCode').value = res.join_code; })
-    .catch(e => setStatus(qs('#eStatus'), e.message, true));
-  return codeRequest;
+async function suggestCode() {
+  const version = codeVersion;
+  try {
+    const res = await adminReq('/api/admin/events/new-join-code');
+    if (version === codeVersion) qs('#eCode').value = res.join_code;
+  } catch (e) {
+    if (version === codeVersion) setStatus(qs('#eStatus'), e.message, true);
+  }
+}
+
+function codeEdited() {
+  codeVersion += 1;
+  codeChosen = true;
+}
+
+function removeCode() {
+  codeEdited();
+  qs('#eCode').value = '';
 }
 
 async function deleteEvent(id) {
@@ -1013,7 +1027,8 @@ function bindUi() {
   qs('#addEvent').addEventListener('click', () => openEventModal());
   qs('#eventForm').addEventListener('submit', saveEvent);
   qs('#eCodeNew').addEventListener('click', suggestCode);
-  qs('#eCodeRemove').addEventListener('click', () => { qs('#eCode').value = ''; });
+  qs('#eCodeRemove').addEventListener('click', removeCode);
+  qs('#eCode').addEventListener('input', codeEdited);
   qs('#eClose').addEventListener('click', () => closeModal('eventModal'));
   qs('#eCancel').addEventListener('click', () => closeModal('eventModal'));
 
