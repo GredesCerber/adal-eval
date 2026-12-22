@@ -20,6 +20,7 @@ A peer-assessment platform for students. An administrator creates events with sc
 - **Students:** sign-up and sign-in, joining and leaving events, rating participants by criteria with a comment (rating again updates the earlier score), rating a person who is not registered by name, results table with search, group filter and sorting, per-rater details, profile and password change.
 - **Administrator:** events, criteria with a maximum score, users (create, edit, disable, reset password, delete), all evaluations in a detailed view or a per-person report, spreadsheet export, bulk delete for one event.
 - **Rules enforced by the server:** only participants of an active event can rate, only participants can be rated, nobody rates themselves, scores stay within the criterion's maximum.
+- **Join codes:** a new event gets a six-character code (no look-alike characters) that a student enters to join; the administrator can set, replace or remove it. Events created before this have none.
 - **Privacy:** an event shows who gave which score to its participants only, unless the administrator opens it to every signed-in user.
 - **Interface:** light and dark theme, works on a phone (tables become cards), keyboard use and field-level form errors.
 - **Sign-in limit:** 10 attempts per account and address (100 per address) in 15 minutes.
@@ -57,6 +58,7 @@ Create `.env` from `.env.example` and set your own `JWT_SECRET` (a long random s
 
 ```bash
 python scripts/init_db.py          # optional demo data in Russian; add --lang en for English
+                                   # join code of the second demo event: TRYME7
 python -m uvicorn backend.main:app --reload
 ```
 
@@ -77,7 +79,8 @@ The database is `app.db` in the project root (`DATABASE_URL` changes that). Othe
 
 - Reinstall the dependencies (`pip install -r requirements.txt`); Python 3.12+ is what is tested.
 - Everyone has to sign in again: tokens now identify the account, not the nickname.
-- The schema gains one column, `events.ratings_public`, added at start: events that already exist stay visible to every signed-in user, new ones are for participants. Back up the database first.
+- Events gain a join code (`events.join_code`), added empty at start: existing events are joined as before, events created from now on get a code unless the administrator removes it. Back up the database first.
+- The schema also gains `events.ratings_public`, added at start: events that already exist stay visible to every signed-in user, new ones are for participants. Back up the database first.
 - Results now follow accounts, not names, so a rating typed by name before the person registered shows as a separate external row. `python scripts/link_external_ratings.py` lists the unambiguous ones. Read the list first: anyone can put another person's full name on an account, also after you looked. Then `--apply --ids 3 7` links only the numbers you checked (`--apply --all` links the whole list), after a backup. No score is deleted.
 - Earlier versions could leave orphaned score rows after "delete by rater": back up the database, run `python scripts/cleanup_orphan_scores.py` to count them, and add `--apply` to remove them.
 
@@ -113,7 +116,7 @@ SQLite
 This is a study project, not a hardened product.
 
 - **Names are not verified identities.** Registration is open and anyone can choose any full name. Results follow accounts, but a person with several accounts can still rate many times, and a rating typed by name is as reliable as the typing.
-- **Ratings are not anonymous.** Participants see who gave which score. Joining an active event is open to any signed-in user, so "participants only" is not a hard barrier.
+- **Ratings are not anonymous.** Participants see who gave which score. "Participants only" is as private as the join code: anyone who has it can join, and an event without a code is open to any signed-in user.
 - The sign-in limit lives in memory: a restart clears it, several workers count separately, and failed attempts are not logged.
 - One administrator account from the environment; student tokens live in `localStorage`, admin credentials in `sessionStorage`.
 - Passwords longer than 72 bytes are cut by bcrypt.

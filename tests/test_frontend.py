@@ -96,3 +96,39 @@ def test_you_are_not_offered_to_rate_yourself(tmp_path):
         return qs('#studentsBody').innerHTML;
     """)
     assert "Other Example" in html and "Myself Example" not in html
+
+
+def test_a_failed_code_suggestion_never_creates_an_open_event(tmp_path):
+    bodies = run_js(tmp_path, "admin.js", """
+        const bodies = [];
+        adminReq = async (path, opts) => {
+          if (opts?.body) bodies.push(opts.body);
+          throw new Error('offline');
+        };
+        openModal = () => {};
+        openEventModal();
+        qs('#eName').value = 'New event';
+        await saveEvent();
+        removeCode();
+        await saveEvent();
+        return bodies;
+    """)
+    assert ["join_code" in body for body in bodies] == [False, True]
+    assert bodies[1]["join_code"] == ""
+
+
+def test_a_late_code_suggestion_does_not_change_another_event(tmp_path):
+    value = run_js(tmp_path, "admin.js", """
+        let answer;
+        adminReq = () => new Promise(resolve => { answer = resolve; });
+        openModal = () => {};
+        openEventModal();
+        const late = answer;
+        events = [{ id: 7, name: 'Old', join_code: 'KEEP99' }];
+        openEventModal(7);
+        late({ join_code: 'LATE22' });
+        await Promise.resolve();
+        await Promise.resolve();
+        return qs('#eCode').value;
+    """)
+    assert value == "KEEP99"
