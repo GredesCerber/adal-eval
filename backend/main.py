@@ -8,6 +8,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .database import engine
+from .errors import ApiError, api_error_response
+from .migrations import migrate
 from .models import Base
 from .routes.admin import router as admin_router
 from .routes.auth import router as auth_router
@@ -16,7 +18,7 @@ from .routes.user import router as user_router
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Платформа оценивания студентов")
+    app = FastAPI(title="Adal Eval: peer assessment")
 
     if settings.cors_origin_list:
         app.add_middleware(
@@ -34,6 +36,8 @@ def create_app() -> FastAPI:
         errors = [{key: error[key] for key in ("type", "loc", "msg")} for error in exc.errors()]
         return JSONResponse(status_code=422, content={"detail": errors})
 
+    app.add_exception_handler(ApiError, api_error_response)
+
     @app.get("/api/health")
     def health():
         return {"ok": True}
@@ -46,6 +50,7 @@ def create_app() -> FastAPI:
 
     # Tables
     Base.metadata.create_all(bind=engine)
+    migrate(engine)
 
     # Serve frontend as static site (API routes above take precedence)
     app.mount("/", StaticFiles(directory="frontend", html=True), name="frontend")

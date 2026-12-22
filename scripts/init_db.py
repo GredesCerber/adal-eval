@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import random
 import sys
 from pathlib import Path
@@ -10,9 +11,60 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backend.database import SessionLocal, engine
+from backend.migrations import migrate
 from backend.models import Base, Criterion, Evaluation, EvaluationScore, Event, User
 from backend.security import hash_password
 from backend.services import clamp_score
+
+
+ENGLISH = {
+    'Иванов Иван Иванович': 'Ivan Ivanov',
+    'Петрова Анна Сергеевна': 'Anna Petrova',
+    'Сидоров Павел Олегович': 'Pavel Sidorov',
+    'Смирнова Мария Ильинична': 'Maria Smirnova',
+    'Кузнецов Артём Денисович': 'Artem Kuznetsov',
+    'Волкова Екатерина Павловна': 'Ekaterina Volkova',
+    'Козлов Дмитрий Александрович': 'Dmitry Kozlov',
+    'Морозова Ольга Викторовна': 'Olga Morozova',
+    'Новиков Алексей Игоревич': 'Alexey Novikov',
+    'Фёдорова Елена Андреевна': 'Elena Fedorova',
+    'Соколов Михаил Петрович': 'Mikhail Sokolov',
+    'Лебедева Наталья Сергеевна': 'Natalia Lebedeva',
+    'ИС-31': 'CS-31',
+    'ИС-32': 'CS-32',
+    'ИМ-31': 'MM-31',
+    'ИМ-32': 'MM-32',
+    'ПИ-31': 'SE-31',
+    'Семестровая оценка 2024': 'Semester review 2024',
+    'Оценка работы студентов за осенний семестр 2024': 'How students worked in the autumn semester of 2024',
+    'Проектная работа IT': 'IT project work',
+    'Оценка командных проектов по информационным технологиям': 'Team projects in information technology',
+    'Хакатон 2023': 'Hackathon 2023',
+    'Прошедший хакатон по разработке приложений': 'A past app development hackathon',
+    'Качество': 'Quality',
+    'Насколько качественно выполнена работа': 'How well the work is done',
+    'Сроки': 'Deadlines',
+    'Соблюдение сроков': 'Keeping to deadlines',
+    'Коммуникация': 'Communication',
+    'Взаимодействие в команде': 'Working with the team',
+    'Техническая реализация': 'Implementation',
+    'Качество кода и архитектуры': 'Quality of code and architecture',
+    'Презентация': 'Presentation',
+    'Качество защиты проекта': 'How the project was defended',
+    'Инновационность': 'Originality',
+    'Оригинальность решения': 'How original the solution is',
+    'Работа в команде': 'Teamwork',
+    'Вклад в командную работу': 'Contribution to the team',
+    'Креативность': 'Creativity',
+    'Оригинальность идеи': 'How original the idea is',
+    'Реализация': 'Delivery',
+    'Техническая реализация за ограниченное время': 'What was built in limited time',
+}
+_LANG = "ru"
+
+
+def tr(text: str) -> str:
+    return ENGLISH[text] if _LANG == "en" else text
 
 
 def _get_or_create_user(db, *, nickname: str, full_name: str, group: str, password: str) -> User:
@@ -89,7 +141,7 @@ def _seed_evaluations(db, *, users: list[User], criteria: list[Criterion], event
         raters = [u for u in active_users if u.id != target.id]
         rng.shuffle(raters)
         for rater in raters[: min(4, len(raters))]:
-            e = Evaluation(event_id=event_id, rater_id=rater.id, target_id=target.id, comment=f"Оценка от {rater.full_name}")
+            e = Evaluation(event_id=event_id, rater_id=rater.id, target_id=target.id, comment="")
             db.add(e)
             db.flush()
 
@@ -104,62 +156,68 @@ def _seed_evaluations(db, *, users: list[User], criteria: list[Criterion], event
     target = active_users[0]
     rater = active_users[1]
     crit = criteria[0]
-    e = Evaluation(event_id=event_id, rater_id=rater.id, target_id=target.id, comment="(seed) намеренно аномальная оценка")
+    e = Evaluation(event_id=event_id, rater_id=rater.id, target_id=target.id, comment="(seed) deliberately unusual score")
     db.add(e)
     db.flush()
     db.add(EvaluationScore(evaluation_id=e.id, criterion_id=crit.id, score=float(int(crit.max_score))))
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    global _LANG
+    parser = argparse.ArgumentParser(description="Create the tables and load demo data.")
+    parser.add_argument("--lang", choices=("ru", "en"), default="ru", help="language of the demo data")
+    _LANG = parser.parse_args(argv).lang
+
     Base.metadata.create_all(bind=engine)
+    migrate(engine)
 
     db = SessionLocal()
     try:
         # Users - расширенный список
         users = [
-            _get_or_create_user(db, nickname="ivanov", full_name="Иванов Иван Иванович", group="ИС-31", password="password123"),
-            _get_or_create_user(db, nickname="petrova", full_name="Петрова Анна Сергеевна", group="ИС-31", password="password123"),
-            _get_or_create_user(db, nickname="sidorov", full_name="Сидоров Павел Олегович", group="ИС-31", password="password123"),
-            _get_or_create_user(db, nickname="smirnova", full_name="Смирнова Мария Ильинична", group="ИС-32", password="password123"),
-            _get_or_create_user(db, nickname="kuznetsov", full_name="Кузнецов Артём Денисович", group="ИС-32", password="password123"),
-            _get_or_create_user(db, nickname="volkova", full_name="Волкова Екатерина Павловна", group="ИС-32", password="password123"),
+            _get_or_create_user(db, nickname="ivanov", full_name=tr("Иванов Иван Иванович"), group=tr("ИС-31"), password="password123"),
+            _get_or_create_user(db, nickname="petrova", full_name=tr("Петрова Анна Сергеевна"), group=tr("ИС-31"), password="password123"),
+            _get_or_create_user(db, nickname="sidorov", full_name=tr("Сидоров Павел Олегович"), group=tr("ИС-31"), password="password123"),
+            _get_or_create_user(db, nickname="smirnova", full_name=tr("Смирнова Мария Ильинична"), group=tr("ИС-32"), password="password123"),
+            _get_or_create_user(db, nickname="kuznetsov", full_name=tr("Кузнецов Артём Денисович"), group=tr("ИС-32"), password="password123"),
+            _get_or_create_user(db, nickname="volkova", full_name=tr("Волкова Екатерина Павловна"), group=tr("ИС-32"), password="password123"),
             # Дополнительные пользователи
-            _get_or_create_user(db, nickname="kozlov", full_name="Козлов Дмитрий Александрович", group="ИМ-31", password="password123"),
-            _get_or_create_user(db, nickname="morozova", full_name="Морозова Ольга Викторовна", group="ИМ-31", password="password123"),
-            _get_or_create_user(db, nickname="novikov", full_name="Новиков Алексей Игоревич", group="ИМ-32", password="password123"),
-            _get_or_create_user(db, nickname="fedorova", full_name="Фёдорова Елена Андреевна", group="ИМ-32", password="password123"),
-            _get_or_create_user(db, nickname="sokolov", full_name="Соколов Михаил Петрович", group="ПИ-31", password="password123"),
-            _get_or_create_user(db, nickname="lebedeva", full_name="Лебедева Наталья Сергеевна", group="ПИ-31", password="password123"),
+            _get_or_create_user(db, nickname="kozlov", full_name=tr("Козлов Дмитрий Александрович"), group=tr("ИМ-31"), password="password123"),
+            _get_or_create_user(db, nickname="morozova", full_name=tr("Морозова Ольга Викторовна"), group=tr("ИМ-31"), password="password123"),
+            _get_or_create_user(db, nickname="novikov", full_name=tr("Новиков Алексей Игоревич"), group=tr("ИМ-32"), password="password123"),
+            _get_or_create_user(db, nickname="fedorova", full_name=tr("Фёдорова Елена Андреевна"), group=tr("ИМ-32"), password="password123"),
+            _get_or_create_user(db, nickname="sokolov", full_name=tr("Соколов Михаил Петрович"), group=tr("ПИ-31"), password="password123"),
+            _get_or_create_user(db, nickname="lebedeva", full_name=tr("Лебедева Наталья Сергеевна"), group=tr("ПИ-31"), password="password123"),
         ]
 
         # Событие 1 - основное
-        event1 = _get_or_create_event(db, name="Семестровая оценка 2024", description="Оценка работы студентов за осенний семестр 2024", is_active=True)
+        event1 = _get_or_create_event(db, name=tr("Семестровая оценка 2024"), description=tr("Оценка работы студентов за осенний семестр 2024"), is_active=True)
 
         # Событие 2 - проектная работа
-        event2 = _get_or_create_event(db, name="Проектная работа IT", description="Оценка командных проектов по информационным технологиям", is_active=True)
+        event2 = _get_or_create_event(db, name=tr("Проектная работа IT"), description=tr("Оценка командных проектов по информационным технологиям"), is_active=True)
         
         # Событие 3 - неактивное
-        event3 = _get_or_create_event(db, name="Хакатон 2023", description="Прошедший хакатон по разработке приложений", is_active=False)
+        event3 = _get_or_create_event(db, name=tr("Хакатон 2023"), description=tr("Прошедший хакатон по разработке приложений"), is_active=False)
 
         # Критерии для события 1
         criteria1 = [
-            _get_or_create_criterion(db, name="Качество", description="Насколько качественно выполнена работа", max_score=10, event_id=event1.id),
-            _get_or_create_criterion(db, name="Сроки", description="Соблюдение сроков", max_score=10, event_id=event1.id),
-            _get_or_create_criterion(db, name="Коммуникация", description="Взаимодействие в команде", max_score=10, event_id=event1.id),
+            _get_or_create_criterion(db, name=tr("Качество"), description=tr("Насколько качественно выполнена работа"), max_score=10, event_id=event1.id),
+            _get_or_create_criterion(db, name=tr("Сроки"), description=tr("Соблюдение сроков"), max_score=10, event_id=event1.id),
+            _get_or_create_criterion(db, name=tr("Коммуникация"), description=tr("Взаимодействие в команде"), max_score=10, event_id=event1.id),
         ]
 
         # Критерии для события 2
         criteria2 = [
-            _get_or_create_criterion(db, name="Техническая реализация", description="Качество кода и архитектуры", max_score=10, event_id=event2.id),
-            _get_or_create_criterion(db, name="Презентация", description="Качество защиты проекта", max_score=10, event_id=event2.id),
-            _get_or_create_criterion(db, name="Инновационность", description="Оригинальность решения", max_score=10, event_id=event2.id),
-            _get_or_create_criterion(db, name="Работа в команде", description="Вклад в командную работу", max_score=10, event_id=event2.id),
+            _get_or_create_criterion(db, name=tr("Техническая реализация"), description=tr("Качество кода и архитектуры"), max_score=10, event_id=event2.id),
+            _get_or_create_criterion(db, name=tr("Презентация"), description=tr("Качество защиты проекта"), max_score=10, event_id=event2.id),
+            _get_or_create_criterion(db, name=tr("Инновационность"), description=tr("Оригинальность решения"), max_score=10, event_id=event2.id),
+            _get_or_create_criterion(db, name=tr("Работа в команде"), description=tr("Вклад в командную работу"), max_score=10, event_id=event2.id),
         ]
 
         # Критерии для события 3 (хакатон)
         criteria3 = [
-            _get_or_create_criterion(db, name="Креативность", description="Оригинальность идеи", max_score=10, event_id=event3.id),
-            _get_or_create_criterion(db, name="Реализация", description="Техническая реализация за ограниченное время", max_score=10, event_id=event3.id),
+            _get_or_create_criterion(db, name=tr("Креативность"), description=tr("Оригинальность идеи"), max_score=10, event_id=event3.id),
+            _get_or_create_criterion(db, name=tr("Реализация"), description=tr("Техническая реализация за ограниченное время"), max_score=10, event_id=event3.id),
         ]
 
         # Добавляем пользователей как участников событий
@@ -178,10 +236,10 @@ def main() -> None:
         print(f"  3. {event3.name} (ID: {event3.id}) - неактивно")
         print(f"\nПользователей: {len(users)}")
         print(f"\nТестовые аккаунты:")
-        print(f"  ivanov / password123 (ИС-31)")
-        print(f"  petrova / password123 (ИС-31)")
-        print(f"  kozlov / password123 (ИМ-31)")
-        print(f"  novikov / password123 (ИМ-32)")
+        print(f"  ivanov / password123 ({tr('ИС-31')})")
+        print(f"  petrova / password123 ({tr('ИС-31')})")
+        print(f"  kozlov / password123 ({tr('ИМ-31')})")
+        print(f"  novikov / password123 ({tr('ИМ-32')})")
     finally:
         db.close()
 

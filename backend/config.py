@@ -21,6 +21,9 @@ class Settings(BaseSettings):
 
     cors_origins: str = ""
 
+    # Addresses of reverse proxies whose X-Forwarded-For is believed, comma separated.
+    trusted_proxies: str = ""
+
     anomaly_zscore: float = 2.0
     anomaly_min_samples: int = 3
 

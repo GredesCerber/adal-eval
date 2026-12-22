@@ -1,9 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy.orm import Session
 
 from ..database import get_db
+from ..errors import fail
+from ..limiter import clear, register_attempt
 from ..models import User
 from ..schemas import LoginRequest, RegisterRequest, TokenResponse
 from ..security import create_user_token, hash_password, verify_password
@@ -16,7 +18,7 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 def register(payload: RegisterRequest, db: Session = Depends(get_db)):
     existing = db.query(User).filter(User.nickname == payload.nickname).first()
     if existing:
-        raise HTTPException(status_code=400, detail="Никнейм уже занят")
+        raise fail("nickname_taken")
 
     user = User(
         nickname=payload.nickname.strip(),
@@ -32,13 +34,15 @@ def register(payload: RegisterRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)):
+def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
+    register_attempt(payload.nickname, request)
     user = db.query(User).filter(User.nickname == payload.nickname).first()
     if not user or not user.is_active:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин или пароль")
+        raise fail("bad_credentials")
 
     if not verify_password(payload.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Неверный логин или пароль")
+        raise fail("bad_credentials")
 
+    clear(payload.nickname, request)
     token = create_user_token(user_id=user.id, password_hash=user.password_hash)
     return TokenResponse(access_token=token)

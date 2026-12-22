@@ -25,12 +25,14 @@ class EventCreate(BaseModel):
     name: str = Field(min_length=2, max_length=200)
     description: str = Field(default="", max_length=2000)
     is_active: bool = True
+    ratings_public: bool = False
 
 
 class EventUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=200)
     description: Optional[str] = Field(default=None, max_length=2000)
     is_active: Optional[bool] = None
+    ratings_public: Optional[bool] = None
 
 
 class EventPublic(BaseModel):
@@ -38,6 +40,7 @@ class EventPublic(BaseModel):
     name: str
     description: str
     is_active: bool
+    ratings_public: bool = False
     created_at: dt.datetime
     updated_at: dt.datetime
 
@@ -179,6 +182,8 @@ class EvaluationPublic(BaseModel):
 
 class ResultsRow(BaseModel):
     """Строка итоговой таблицы — агрегация по нормализованному ФИО."""
+    key: str  # "u:<account id>" or "n:<name>" for people without an account
+    nickname: Optional[str] = None
     normalized_name: str  # Ключ группировки
     display_name: str  # Отображаемое ФИО
     student_id: Optional[int] = None  # ID пользователя (если это зарег. пользователь)

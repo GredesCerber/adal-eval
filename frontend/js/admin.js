@@ -1,6 +1,9 @@
-import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, parseUtc, initCommon, initNavToggle, toast } from '/js/common.js';
+import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, parseUtc, icon, comboBox, initCommon, initPasswordToggles, toast, validateForm, setStatus, showError } from '/js/common.js';
+import { initI18n, t, locale, formatNumber } from '/js/i18n.js';
 
+await initI18n();
 initCommon();
+initPasswordToggles();
 
 // ==================== AUTH ====================
 const BASIC_KEY = 'sep.admin.basic';
@@ -36,14 +39,17 @@ let events = [];
 let currentEventId = null;
 let criteria = [];
 let users = [];
-let evalsViewMode = 'detail'; // 'detail' или 'report'
+let evalsViewMode = 'detail'; // 'detail' or 'report'
 let criteriaCache = {}; // Cache criteria by event_id
 let eventsSearch = '';
 let eventsSort = 'id-desc';
 
 // ==================== TABS ====================
 function showTab(key) {
-  qsa('.tabbtn[data-tab]').forEach(b => b.classList.toggle('active', b.dataset.tab === key));
+  qsa('.tabbtn[data-tab]').forEach(b => {
+    b.classList.toggle('active', b.dataset.tab === key);
+    b.setAttribute('aria-current', b.dataset.tab === key ? 'page' : 'false');
+  });
   ['events', 'criteria', 'users', 'evals'].forEach(k => {
     const sec = qs(`#tab-${k}`);
     if (sec) sec.style.display = k === key ? '' : 'none';
@@ -58,13 +64,26 @@ function showTab(key) {
 
 function requireEvent() {
   if (!currentEventId) {
-    toast('Сначала выберите событие', 'error');
+    toast(t('admin.pickEventFirst'), 'error');
     return false;
   }
   return true;
 }
 
-// ==================== СОБЫТИЯ ====================
+function emptyRow(columns, text) {
+  return `<tr class="empty"><td colspan="${columns}" class="muted">${escapeHtml(text)}</td></tr>`;
+}
+
+function badge(active) {
+  return `<span class="badge ${active ? 'success' : 'muted'}">${escapeHtml(t(active ? 'admin.active' : 'admin.inactive'))}</span>`;
+}
+
+function iconButton(name, labelKey, data, extra = '') {
+  const label = escapeHtml(t(labelKey));
+  return `<button type="button" class="icon-btn ${extra}" ${data} aria-label="${label}" title="${label}">${icon(name)}</button>`;
+}
+
+// ==================== EVENTS ====================
 async function loadEvents() {
   const status = qs('#eventsStatus');
   status.textContent = '...';
@@ -72,7 +91,7 @@ async function loadEvents() {
     events = await adminReq('/api/admin/events');
     renderEventsTable();
     updateGlobalEventSelect();
-    status.textContent = `Всего: ${events.length}`;
+    status.textContent = t('admin.total', { count: events.length });
     qs('#globalEventStatus').textContent = '';
   } catch (e) {
     status.textContent = e.message;
@@ -97,27 +116,28 @@ function renderEventsTable() {
     switch(eventsSort) {
       case 'id-asc': return a.id - b.id;
       case 'id-desc': return b.id - a.id;
-      case 'name-asc': return a.name.localeCompare(b.name, 'ru');
-      case 'name-desc': return b.name.localeCompare(a.name, 'ru');
+      case 'name-asc': return a.name.localeCompare(b.name, locale());
+      case 'name-desc': return b.name.localeCompare(a.name, locale());
       default: return b.id - a.id;
     }
   });
   
+  qs('#eventsStatus').textContent = t('admin.total', { count: filtered.length });
   body.innerHTML = filtered.map(e => `
     <tr>
       <td>${e.id}</td>
       <td>${escapeHtml(e.name)}</td>
       <td class="muted">${escapeHtml((e.description || '').slice(0, 40))}</td>
-      <td>${e.is_active ? '✅' : '❌'}</td>
+      <td>${badge(e.is_active)}</td>
       <td class="muted">${e.participants_count ?? '—'}</td>
       <td class="muted">${fmtDate(e.created_at)}</td>
       <td>
-        <button class="btn" data-crit="${e.id}" title="Критерии">📋</button>
-        <button class="btn" data-edit="${e.id}" title="Редактировать">✏️</button>
-        <button class="btn danger" data-del="${e.id}" title="Удалить">🗑</button>
+        ${iconButton('list', 'nav.criteria', `data-crit="${e.id}"`)}
+        ${iconButton('edit', 'common.edit', `data-edit="${e.id}"`)}
+        ${iconButton('trash', 'common.delete', `data-del="${e.id}"`, 'danger')}
       </td>
     </tr>
-  `).join('') || '<tr><td colspan="7" class="muted">Нет событий</td></tr>';
+  `).join('') || emptyRow(7, t('events.none'));
   
   // Кнопка критериев - переход на вкладку критериев с выбранным событием
   qsa('button[data-crit]', body).forEach(btn => btn.addEventListener('click', () => {
@@ -166,13 +186,13 @@ function renderEventDropdown(filter) {
   );
   
   if (filtered.length === 0) {
-    dropdown.innerHTML = '<div class="searchable-no-results">Ничего не найдено</div>';
+    dropdown.innerHTML = `<div class="searchable-no-results">${escapeHtml(t('common.nothingFound'))}</div>`;
     return;
   }
   
   dropdown.innerHTML = filtered.map(e => `
-    <div class="searchable-option${e.id === currentVal ? ' selected' : ''}" data-id="${e.id}">
-      ${escapeHtml(e.name)}${e.is_active ? '' : '<span class="option-badge">неактивно</span>'}
+    <div role="option" id="event-option-${e.id}" aria-selected="${e.id === currentVal}" class="searchable-option${e.id === currentVal ? ' selected' : ''}" data-id="${e.id}">
+      ${escapeHtml(e.name)}${e.is_active ? '' : `<span class="option-badge">${escapeHtml(t('admin.inactive'))}</span>`}
     </div>
   `).join('');
   
@@ -208,6 +228,7 @@ function initSearchableEventSelect() {
   const hidden = qs('#globalEvent');
   
   if (!input || !dropdown) return;
+  comboBox(input, dropdown);
   
   let savedValue = '';
   
@@ -222,6 +243,8 @@ function initSearchableEventSelect() {
     dropdown.classList.add('open');
   });
   
+  input.addEventListener('click', () => dropdown.classList.add('open'));
+
   // Фильтрация при вводе
   input.addEventListener('input', () => {
     renderEventDropdown(input.value);
@@ -230,6 +253,7 @@ function initSearchableEventSelect() {
   
   // При потере фокуса - восстанавливаем если ничего не выбрано
   input.addEventListener('blur', () => {
+    dropdown.classList.remove('open');
     setTimeout(() => {
       if (!input.value && savedValue && currentEventId) {
         const evt = events.find(e => e.id === currentEventId);
@@ -268,19 +292,20 @@ function initSearchableEventSelect() {
       else idx = 0;
       opts.forEach((o, i) => o.classList.toggle('highlighted', i === idx));
       opts[idx]?.scrollIntoView({ block: 'nearest' });
+      if (opts[idx]) input.setAttribute('aria-activedescendant', opts[idx].id);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (idx > 0) idx--;
       else idx = opts.length - 1;
       opts.forEach((o, i) => o.classList.toggle('highlighted', i === idx));
       opts[idx]?.scrollIntoView({ block: 'nearest' });
+      if (opts[idx]) input.setAttribute('aria-activedescendant', opts[idx].id);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const toSelect = highlighted || opts[0];
       if (toSelect) selectEvent(+toSelect.dataset.id);
     } else if (e.key === 'Escape') {
       dropdown.classList.remove('open');
-      input.blur();
     }
   });
 }
@@ -289,51 +314,55 @@ let editingEventId = null;
 
 function openEventModal(id = null) {
   editingEventId = id;
-  qs('#eTitle').textContent = id ? '📅 Редактировать событие' : '📅 Новое событие';
-  qs('#eStatus').textContent = '';
+  qs('#eTitle').textContent = t(id ? 'admin.editEvent' : 'admin.newEvent');
+  setStatus(qs('#eStatus'), '');
   
   if (id) {
     const e = events.find(x => x.id === id);
     qs('#eName').value = e?.name || '';
     qs('#eDesc').value = e?.description || '';
     qs('#eActive').checked = e?.is_active ?? true;
+    qs('#ePublic').checked = e?.ratings_public ?? false;
   } else {
     qs('#eName').value = '';
     qs('#eDesc').value = '';
     qs('#eActive').checked = true;
+    qs('#ePublic').checked = false;
   }
   openModal('eventModal');
 }
 
-async function saveEvent() {
+async function saveEvent(event) {
+  event?.preventDefault();
+  if (!validateForm(qs('#eventForm'))) return;
   const status = qs('#eStatus');
-  status.textContent = '...';
+  setStatus(status, t('common.saving'));
   try {
     const body = {
       name: qs('#eName').value.trim(),
       description: qs('#eDesc').value.trim(),
-      is_active: qs('#eActive').checked
+      is_active: qs('#eActive').checked,
+      ratings_public: qs('#ePublic').checked
     };
-    if (!body.name) throw new Error('Название обязательно');
-    
+
     if (editingEventId) {
       await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body });
     } else {
       await adminReq('/api/admin/events', { method: 'POST', body });
     }
     closeModal('eventModal');
-    toast('Сохранено!', 'success');
+    toast(t('common.saved'), 'success');
     await loadEvents();
   } catch (e) {
-    status.textContent = e.message;
+    showError(status, e);
   }
 }
 
 async function deleteEvent(id) {
-  if (!confirm('Удалить событие? Все связанные критерии и оценки будут удалены!')) return;
+  if (!confirm(t('admin.confirmDeleteEvent'))) return;
   try {
     await adminReq(`/api/admin/events/${id}`, { method: 'DELETE' });
-    toast('Удалено', 'success');
+    toast(t('common.deleted'), 'success');
     if (currentEventId === id) currentEventId = null;
     await loadEvents();
   } catch (e) {
@@ -344,7 +373,7 @@ async function deleteEvent(id) {
 // ==================== КРИТЕРИИ ====================
 async function loadCriteria() {
   if (!requireEvent()) {
-    qs('#critBody').innerHTML = '<tr><td colspan="6" class="muted">Выберите событие</td></tr>';
+    qs('#critBody').innerHTML = emptyRow(6, t('results.pickEvent'));
     return;
   }
   
@@ -353,7 +382,7 @@ async function loadCriteria() {
   try {
     criteria = await adminReq(`/api/admin/criteria?event_id=${currentEventId}`);
     renderCriteriaTable();
-    status.textContent = `Всего: ${criteria.length}`;
+    status.textContent = t('admin.total', { count: criteria.length });
   } catch (e) {
     status.textContent = e.message;
   }
@@ -367,13 +396,13 @@ function renderCriteriaTable() {
       <td>${escapeHtml(c.name)}</td>
       <td>${Math.floor(c.max_score)}</td>
       <td class="muted">${escapeHtml((c.description || '').slice(0, 40))}</td>
-      <td>${c.active ? '✅' : '❌'}</td>
+      <td>${badge(c.active)}</td>
       <td>
-        <button class="btn" data-edit="${c.id}">✏️</button>
-        <button class="btn danger" data-del="${c.id}">🗑</button>
+        ${iconButton('edit', 'common.edit', `data-edit="${c.id}"`)}
+        ${iconButton('trash', 'common.delete', `data-del="${c.id}"`, 'danger')}
       </td>
     </tr>
-  `).join('') || '<tr><td colspan="6" class="muted">Нет критериев</td></tr>';
+  `).join('') || emptyRow(6, t('admin.noCriteria'));
   
   qsa('button[data-edit]', body).forEach(btn => btn.addEventListener('click', () => openCritModal(+btn.dataset.edit)));
   qsa('button[data-del]', body).forEach(btn => btn.addEventListener('click', () => deleteCrit(+btn.dataset.del)));
@@ -384,8 +413,8 @@ let editingCritId = null;
 function openCritModal(id = null) {
   if (!requireEvent()) return;
   editingCritId = id;
-  qs('#cTitle').textContent = id ? 'Редактировать критерий' : 'Новый критерий';
-  qs('#cStatus').textContent = '';
+  qs('#cTitle').textContent = t(id ? 'admin.editCriterion' : 'admin.newCriterion');
+  setStatus(qs('#cStatus'), '');
   
   if (id) {
     const c = criteria.find(x => x.id === id);
@@ -402,9 +431,11 @@ function openCritModal(id = null) {
   openModal('critModal');
 }
 
-async function saveCrit() {
+async function saveCrit(event) {
+  event?.preventDefault();
+  if (!validateForm(qs('#critForm'))) return;
   const status = qs('#cStatus');
-  status.textContent = '...';
+  setStatus(status, t('common.saving'));
   try {
     const body = {
       event_id: currentEventId,
@@ -413,9 +444,7 @@ async function saveCrit() {
       description: qs('#cDesc').value.trim(),
       active: qs('#cActive').checked
     };
-    if (!body.name) throw new Error('Название обязательно');
-    if (!body.max_score || body.max_score < 1) throw new Error('Макс.балл >= 1');
-    
+
     if (editingCritId) {
       await adminReq(`/api/admin/criteria/${editingCritId}`, { method: 'PATCH', body });
     } else {
@@ -423,19 +452,19 @@ async function saveCrit() {
     }
     invalidateCriteriaCache(currentEventId);
     closeModal('critModal');
-    toast('Сохранено!', 'success');
+    toast(t('common.saved'), 'success');
     await loadCriteria();
   } catch (e) {
-    status.textContent = e.message;
+    showError(status, e, { criterion_exists: qs('#cName') });
   }
 }
 
 async function deleteCrit(id) {
-  if (!confirm('Удалить критерий?')) return;
+  if (!confirm(t('admin.confirmDeleteCriterion'))) return;
   try {
     await adminReq(`/api/admin/criteria/${id}`, { method: 'DELETE' });
     invalidateCriteriaCache(currentEventId);
-    toast('Удалено', 'success');
+    toast(t('common.deleted'), 'success');
     await loadCriteria();
   } catch (e) {
     toast(e.message, 'error');
@@ -456,7 +485,7 @@ async function loadUsers() {
     const res = await adminReq(`/api/admin/users?${params.toString()}`);
     users = res.items || [];
     renderUsersTable();
-    status.textContent = `Всего: ${res.total}`;
+    status.textContent = t('admin.total', { count: res.total });
   } catch (e) {
     status.textContent = e.message;
   }
@@ -470,14 +499,14 @@ function renderUsersTable() {
       <td>${escapeHtml(u.full_name)}</td>
       <td>${escapeHtml(u.group)}</td>
       <td>@${escapeHtml(u.nickname)}</td>
-      <td>${u.is_active ? '✅' : '❌'}</td>
+      <td>${badge(u.is_active)}</td>
       <td>
-        <button class="btn" data-edit="${u.id}">✏️</button>
-        <button class="btn" data-reset="${u.id}">🔑</button>
-        <button class="btn danger" data-del="${u.id}">🗑</button>
+        ${iconButton('edit', 'common.edit', `data-edit="${u.id}"`)}
+        ${iconButton('key', 'admin.resetPassword', `data-reset="${u.id}"`)}
+        ${iconButton('trash', 'common.delete', `data-del="${u.id}"`, 'danger')}
       </td>
     </tr>
-  `).join('') || '<tr><td colspan="6" class="muted">Нет пользователей</td></tr>';
+  `).join('') || emptyRow(6, t('admin.noUsers'));
   
   qsa('button[data-edit]', body).forEach(btn => btn.addEventListener('click', () => openUserModal(+btn.dataset.edit)));
   qsa('button[data-reset]', body).forEach(btn => btn.addEventListener('click', () => resetPassword(+btn.dataset.reset)));
@@ -491,7 +520,7 @@ function openUserModal(id = null) {
   
   if (id) {
     const u = users.find(x => x.id === id);
-    qs('#uTitle').textContent = '👤 Редактировать пользователя';
+    qs('#uTitle').textContent = t('admin.editUser');
     qs('#uFull').value = u?.full_name || '';
     qs('#uGrp').value = u?.group || '';
     qs('#uNick').value = u?.nickname || '';
@@ -499,7 +528,7 @@ function openUserModal(id = null) {
     qs('#uPassGroup').style.display = 'none';
     qs('#uResetPass').style.display = '';
   } else {
-    qs('#uTitle').textContent = '👤 Новый пользователь';
+    qs('#uTitle').textContent = t('admin.newUser');
     qs('#uFull').value = '';
     qs('#uGrp').value = '';
     qs('#uNick').value = '';
@@ -508,13 +537,15 @@ function openUserModal(id = null) {
     qs('#uPassGroup').style.display = '';
     qs('#uResetPass').style.display = 'none';
   }
-  qs('#uStatus').textContent = '';
+  setStatus(qs('#uStatus'), '');
   openModal('userModal');
 }
 
-async function saveUser() {
+async function saveUser(event) {
+  event?.preventDefault();
+  if (!validateForm(qs('#userForm'))) return;
   const status = qs('#uStatus');
-  status.textContent = '...';
+  setStatus(status, t('common.saving'));
   try {
     const body = {
       full_name: qs('#uFull').value.trim(),
@@ -522,44 +553,40 @@ async function saveUser() {
       nickname: qs('#uNick').value.trim(),
       is_active: qs('#uActive').checked
     };
-    
-    if (!body.full_name) throw new Error('ФИО обязательно');
-    if (!body.nickname) throw new Error('Никнейм обязателен');
-    
+
     if (editingUserId) {
       await adminReq(`/api/admin/users/${editingUserId}`, { method: 'PATCH', body });
     } else {
       body.password = qs('#uPass').value;
-      if (!body.password || body.password.length < 6) throw new Error('Пароль минимум 6 символов');
       await adminReq('/api/admin/users', { method: 'POST', body });
     }
     closeModal('userModal');
-    toast('Сохранено!', 'success');
+    toast(t('common.saved'), 'success');
     await loadUsers();
   } catch (e) {
-    status.textContent = e.message;
+    showError(status, e, { nickname_taken: qs('#uNick') });
   }
 }
 
 async function resetPassword(id) {
-  const np = prompt('Введите новый пароль (мин. 6 символов):');
+  const np = prompt(t('admin.newPasswordPrompt'));
   if (!np || np.length < 6) {
-    if (np) toast('Пароль должен быть минимум 6 символов', 'error');
+    if (np) toast(t('form.minLength', { count: 6 }), 'error');
     return;
   }
   try {
     await adminReq(`/api/admin/users/${id}/reset-password`, { method: 'POST', body: { new_password: np } });
-    toast('Пароль сброшен', 'success');
+    toast(t('admin.passwordReset'), 'success');
   } catch (e) {
     toast(e.message, 'error');
   }
 }
 
 async function deleteUser(id) {
-  if (!confirm('Удалить пользователя?')) return;
+  if (!confirm(t('admin.confirmDeleteUser'))) return;
   try {
     await adminReq(`/api/admin/users/${id}`, { method: 'DELETE' });
-    toast('Удалено', 'success');
+    toast(t('common.deleted'), 'success');
     await loadUsers();
   } catch (e) {
     toast(e.message, 'error');
@@ -588,7 +615,7 @@ function invalidateCriteriaCache(eventId) {
 async function loadEvals() {
   if (!requireEvent()) {
     qs('#evalsHead').innerHTML = '';
-    qs('#evalsBody').innerHTML = '<tr><td class="muted">Выберите событие</td></tr>';
+    qs('#evalsBody').innerHTML = emptyRow(1, t('results.pickEvent'));
     return;
   }
   
@@ -629,7 +656,7 @@ async function loadEvals() {
     }
   } catch (e) {
     status.textContent = e.message;
-    qs('#evalsBody').innerHTML = `<tr><td class="muted">Ошибка: ${escapeHtml(e.message)}</td></tr>`;
+    qs('#evalsBody').innerHTML = emptyRow(1, e.message);
   }
 }
 
@@ -637,11 +664,11 @@ async function loadEvals() {
 function renderEvalsDetail(filtered, eventCriteria, status) {
   qs('#evalsHead').innerHTML = `
     <tr>
-      <th>Оцениваемый</th>
-      <th>Оценщик</th>
+      <th>${escapeHtml(t('common.participant'))}</th>
+      <th>${escapeHtml(t('common.rater'))}</th>
       ${eventCriteria.map(c => `<th>${escapeHtml(c.name)}</th>`).join('')}
-      <th>Комментарий</th>
-      <th>Дата</th>
+      <th>${escapeHtml(t('common.comment'))}</th>
+      <th>${escapeHtml(t('common.date'))}</th>
       <th></th>
     </tr>
   `;
@@ -669,16 +696,16 @@ function renderEvalsDetail(filtered, eventCriteria, status) {
         }).join('')}
         <td class="muted">${escapeHtml(comment)}</td>
         <td class="muted">${fmtDate(e.created_at)}</td>
-        <td><button class="btn danger" data-deleval="${e.id}">🗑</button></td>
+        <td>${iconButton('trash', 'common.delete', `data-deleval="${e.id}"`, 'danger')}</td>
       </tr>
     `;
-  }).join('') || `<tr><td colspan="${eventCriteria.length + 5}" class="muted">Нет оценок</td></tr>`;
+  }).join('') || emptyRow(eventCriteria.length + 5, t('eval.noRatings'));
   
   qsa('button[data-deleval]', qs('#evalsBody')).forEach(btn => {
     btn.addEventListener('click', () => deleteEval(+btn.dataset.deleval));
   });
   
-  status.textContent = `Всего: ${filtered.length}`;
+  status.textContent = t('admin.total', { count: filtered.length });
 }
 
 // Режим отчёта - агрегированные данные по участникам
@@ -688,7 +715,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   
   evals.forEach(e => {
     const targetId = e.target_user_id || `name:${e.target_name || ''}`;
-    const targetName = e.target_full_name || e.target_name || 'Внешний';
+    const targetName = e.target_full_name || e.target_name || t('admin.external');
     const targetGroup = e.target_group || '—';
     
     if (!byTarget[targetId]) {
@@ -761,11 +788,11 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   qs('#evalsHead').innerHTML = `
     <tr>
       <th>#</th>
-      <th>Участник</th>
-      <th>Группа</th>
-      ${eventCriteria.map(c => `<th title="${escapeHtml(c.name)} (макс. ${c.max_score})">${escapeHtml(c.name.slice(0, 15))}</th>`).join('')}
-      <th>Средняя %</th>
-      <th>Оценщиков</th>
+      <th>${escapeHtml(t('common.participant'))}</th>
+      <th>${escapeHtml(t('common.group'))}</th>
+      ${eventCriteria.map(c => `<th title="${escapeHtml(c.name)} (≤ ${c.max_score})">${escapeHtml(c.name.slice(0, 15))}</th>`).join('')}
+      <th>${escapeHtml(t('admin.averagePercent'))}</th>
+      <th>${escapeHtml(t('results.raters'))}</th>
       <th></th>
     </tr>
   `;
@@ -783,14 +810,14 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
           if (v === undefined) return '<td class="muted">—</td>';
           const cellPercent = (v / c.max_score) * 100;
           const cellClass = getScoreClass(cellPercent);
-          return `<td class="${cellClass}">${v.toFixed(1)}</td>`;
+          return `<td class="${cellClass}">${formatNumber(v, 1)}</td>`;
         }).join('')}
-        <td class="${scoreClass}"><strong>${r.overallPercent.toFixed(1)}%</strong></td>
+        <td class="${scoreClass}"><strong>${formatNumber(r.overallPercent, 1)}%</strong></td>
         <td class="muted">${r.ratersCount}</td>
-        <td><button class="btn" data-details="${escapeHtml(r.id)}" title="Подробнее">🔍</button></td>
+        <td>${iconButton('search', 'results.details', `data-details="${escapeHtml(r.id)}"`)}</td>
       </tr>
     `;
-  }).join('') || `<tr><td colspan="${eventCriteria.length + 6}" class="muted">Нет данных</td></tr>`;
+  }).join('') || emptyRow(eventCriteria.length + 6, t('results.none'));
   
   // Кнопка подробнее - переключаем в детальный режим с фильтром по имени
   qsa('button[data-details]', qs('#evalsBody')).forEach(btn => {
@@ -801,20 +828,23 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
         // Устанавливаем фильтр по имени и переключаем в детальный режим
         qs('#evalQ').value = targetData.name;
         evalsViewMode = 'detail';
-        qsa('.view-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === 'detail'));
+        qsa('.view-btn[data-view]').forEach(b => {
+          b.classList.toggle('active', b.dataset.view === 'detail');
+          b.setAttribute('aria-pressed', String(b.dataset.view === 'detail'));
+        });
         loadEvals();
       }
     });
   });
   
-  status.textContent = `Участников: ${report.length}, оценок: ${evals.length}`;
+  status.textContent = `${t('events.participants', { count: report.length })}, ${t('eval.ratings', { count: evals.length })}`;
 }
 
 async function deleteEval(id) {
-  if (!confirm('Удалить оценку?')) return;
+  if (!confirm(t('admin.confirmDeleteRating'))) return;
   try {
     await adminReq(`/api/admin/evaluations/${id}`, { method: 'DELETE' });
-    toast('Удалено', 'success');
+    toast(t('common.deleted'), 'success');
     await loadEvals();
   } catch (e) {
     toast(e.message, 'error');
@@ -823,11 +853,11 @@ async function deleteEval(id) {
 
 async function purgeAllEvals() {
   if (!requireEvent()) return;
-  if (!confirm('Удалить ВСЕ оценки для этого события? Это действие необратимо!')) return;
+  if (!confirm(t('admin.confirmPurge'))) return;
   
   try {
     await adminReq(`/api/admin/evaluations?event_id=${currentEventId}`, { method: 'DELETE' });
-    toast('Все оценки удалены', 'success');
+    toast(t('admin.purged'), 'success');
     await loadEvals();
   } catch (e) {
     toast(e.message, 'error');
@@ -846,7 +876,7 @@ async function exportExcel() {
     ]);
     
     if (!evals.length) {
-      toast('Нет данных для экспорта', 'error');
+      toast(t('admin.nothingToExport'), 'error');
       return;
     }
     
@@ -858,7 +888,7 @@ async function exportExcel() {
       const byTarget = {};
       evals.forEach(e => {
         const targetId = e.target_user_id || `name:${e.target_name || ''}`;
-        const targetName = e.target_full_name || e.target_name || 'Внешний';
+        const targetName = e.target_full_name || e.target_name || t('admin.external');
         const targetGroup = e.target_group || '—';
         
         if (!byTarget[targetId]) {
@@ -871,7 +901,7 @@ async function exportExcel() {
         });
       });
       
-      const headers = ['#', 'Участник', 'Группа', ...eventCriteria.map(c => c.name), 'Средняя %', 'Оценщиков'];
+      const headers = ['#', t('common.participant'), t('common.group'), ...eventCriteria.map(c => c.name), t('admin.averagePercent'), t('results.raters')];
       const rows = Object.values(byTarget).map((data, idx) => {
         const avgScores = {};
         let totalSum = 0, maxPossible = 0;
@@ -896,7 +926,7 @@ async function exportExcel() {
       csvContent = BOM + [headers.map(csvCell).join(';'), ...rows.map(r => r.map(csvCell).join(';'))].join('\n');
     } else {
       // Экспорт детально
-      const headers = ['Оцениваемый', 'Группа', 'Оценщик', ...eventCriteria.map(c => c.name), 'Комментарий', 'Дата'];
+      const headers = [t('common.participant'), t('common.group'), t('common.rater'), ...eventCriteria.map(c => c.name), t('common.comment'), t('common.date')];
       const rows = evals.map(e => {
         const scoreMap = {};
         (e.scores || []).forEach(s => { scoreMap[s.criterion_id] = s.score; });
@@ -907,7 +937,7 @@ async function exportExcel() {
           e.rater_full_name || '—',
           ...eventCriteria.map(c => scoreMap[c.id] !== undefined ? Math.round(scoreMap[c.id]) : ''),
           e.comment || '',
-          parseUtc(e.created_at).toLocaleString('ru-RU')
+          parseUtc(e.created_at).toLocaleString(locale())
         ];
       });
       
@@ -915,8 +945,8 @@ async function exportExcel() {
     }
     
     const filename = evalsViewMode === 'report' 
-      ? `отчёт_событие_${currentEventId}.xls` 
-      : `оценки_событие_${currentEventId}.xls`;
+      ? `report_event_${currentEventId}.xls`
+      : `ratings_event_${currentEventId}.xls`;
     
     const blob = new Blob([csvContent], { type: 'application/vnd.ms-excel;charset=utf-8' });
     const a = document.createElement('a');
@@ -926,7 +956,7 @@ async function exportExcel() {
     a.click();
     a.remove();
     URL.revokeObjectURL(a.href);
-    toast('Экспорт завершён', 'success');
+    toast(t('admin.exported'), 'success');
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -934,11 +964,6 @@ async function exportExcel() {
 
 // ==================== БИНДИНГИ ====================
 function bindUi() {
-  // Nav toggle (инициализируем здесь после показа adminApp)
-  initNavToggle();
-  const nav = document.getElementById('adminNav');
-  nav?.querySelectorAll('button').forEach(el => el.addEventListener('click', () => nav.classList.remove('open')));
-
   // Tabs
   qsa('button[data-tab]').forEach(btn => {
     btn.addEventListener('click', async () => {
@@ -969,13 +994,13 @@ function bindUi() {
     renderEventsTable();
   });
   qs('#addEvent').addEventListener('click', () => openEventModal());
-  qs('#eSave').addEventListener('click', saveEvent);
+  qs('#eventForm').addEventListener('submit', saveEvent);
   qs('#eClose').addEventListener('click', () => closeModal('eventModal'));
   qs('#eCancel').addEventListener('click', () => closeModal('eventModal'));
 
   // Критерии
   qs('#addCrit').addEventListener('click', () => openCritModal());
-  qs('#cSave').addEventListener('click', saveCrit);
+  qs('#critForm').addEventListener('submit', saveCrit);
   qs('#cClose').addEventListener('click', () => closeModal('critModal'));
   qs('#cCancel').addEventListener('click', () => closeModal('critModal'));
 
@@ -984,7 +1009,7 @@ function bindUi() {
   qs('#userGroup').addEventListener('input', debounce(loadUsers));
   qs('#reloadUsers').addEventListener('click', loadUsers);
   qs('#addUser').addEventListener('click', () => openUserModal());
-  qs('#uSave').addEventListener('click', saveUser);
+  qs('#userForm').addEventListener('submit', saveUser);
   qs('#uClose').addEventListener('click', () => closeModal('userModal'));
   qs('#uCancel').addEventListener('click', () => closeModal('userModal'));
   qs('#uResetPass').addEventListener('click', () => {
@@ -1001,20 +1026,41 @@ function bindUi() {
   // Переключение режимов отображения оценок
   qsa('.view-btn[data-view]').forEach(btn => {
     btn.addEventListener('click', () => {
-      qsa('.view-btn[data-view]').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
+      qsa('.view-btn[data-view]').forEach(b => {
+        b.classList.toggle('active', b === btn);
+        b.setAttribute('aria-pressed', String(b === btn));
+      });
       evalsViewMode = btn.dataset.view;
       loadEvals();
     });
   });
 }
 
+// ==================== LANGUAGE ====================
+// Redraws what the script wrote; typed values, the tab and open dialogs stay.
+async function redraw() {
+  if (qs('#adminApp').style.display === 'none') return;
+  const title = (id, editing, edit, add) => {
+    if (qs(`#${id}`).closest('.modal').classList.contains('open')) qs(`#${id}`).textContent = t(editing ? edit : add);
+  };
+  title('eTitle', editingEventId, 'admin.editEvent', 'admin.newEvent');
+  title('cTitle', editingCritId, 'admin.editCriterion', 'admin.newCriterion');
+  title('uTitle', editingUserId, 'admin.editUser', 'admin.newUser');
+  renderEventsTable();
+  updateGlobalEventSelect();
+  const tab = qs('.tabbtn.active[data-tab]')?.dataset.tab;
+  if (tab === 'criteria') await loadCriteria();
+  if (tab === 'users') await loadUsers();
+  if (tab === 'evals') await loadEvals();
+}
+
 // ==================== AUTH ====================
 function bindAuth() {
   qs('#authForm').addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!validateForm(qs('#authForm'))) return;
     const status = qs('#authStatus');
-    status.textContent = 'Вход...';
+    setStatus(status, t('auth.signingIn'));
     
     const login = qs('#aLogin').value.trim();
     const pass = qs('#aPass').value;
@@ -1027,14 +1073,13 @@ function bindAuth() {
       qs('#authPanel').style.display = 'none';
       qs('#adminApp').style.display = '';
       status.textContent = '';
-      toast('Добро пожаловать!', 'success');
+      toast(t('auth.signedIn'), 'success');
       
       await loadEvents();
       showTab('events');
     } catch (err) {
       clearBasic();
-      status.textContent = err.message;
-      toast(err.message, 'error');
+      showError(status, err);
     }
   });
 }
@@ -1061,15 +1106,6 @@ function tryRestoreSession() {
 // ==================== BOOTSTRAP ====================
 bindAuth();
 bindUi();
+document.addEventListener('langchange', redraw);
 tryRestoreSession();
 
-// Password toggle для формы авторизации
-const toggleAdminPass = qs('#toggleAdminPass');
-const aPassInput = qs('#aPass');
-if (toggleAdminPass && aPassInput) {
-  toggleAdminPass.addEventListener('click', () => {
-    const isPassword = aPassInput.type === 'password';
-    aPassInput.type = isPassword ? 'text' : 'password';
-    toggleAdminPass.textContent = isPassword ? '◉' : '○';
-  });
-}

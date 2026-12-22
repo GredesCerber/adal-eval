@@ -22,6 +22,7 @@ const qs = (selector) => {
 
 const strip = (source) => source
   .replace(/^import .*$/gm, '')
+  .replace(/^await initI18n\(\);$/m, '')
   .replace(/^export /gm, '');
 
 const sandbox = {
@@ -38,7 +39,7 @@ const sandbox = {
     createElement: element, addEventListener() {},
   },
   URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-  URLSearchParams, setTimeout: () => 0, clearTimeout() {}, console,
+  URLSearchParams, Intl, setTimeout: () => 0, clearTimeout() {}, console,
   confirm: () => true, prompt: () => null,
   fetch: async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => [] }),
 };
@@ -46,9 +47,12 @@ sandbox.Blob = class { constructor(parts) { sandbox.blobs.push(parts.join('')); 
 vm.createContext(sandbox);
 
 const read = (name) => readFileSync(new URL(`../../frontend/js/${name}`, import.meta.url), 'utf8');
+vm.runInContext(strip(read('i18n.js')), sandbox);
+const english = readFileSync(new URL('../../frontend/i18n/en.json', import.meta.url), 'utf8');
+vm.runInContext(`setDictionary('en', ${english});`, sandbox);
 vm.runInContext(strip(read('common.js')), sandbox);
 if (script !== 'common.js') {
-  vm.runInContext('qs = qsStub; qsa = () => []; initCommon = () => {}; initNavToggle = () => {}; toast = () => {};', sandbox);
+  vm.runInContext('qs = qsStub; qsa = () => []; initCommon = () => {}; initPasswordToggles = () => {}; toast = () => {};', sandbox);
   vm.runInContext(strip(read(script)).replace(/^bootstrap\(\);$/m, ''), sandbox);
 }
 const result = await vm.runInContext(`(async () => { ${readFileSync(snippetFile, 'utf8')} })()`, sandbox);
