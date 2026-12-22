@@ -1,285 +1,249 @@
-<!DOCTYPE html>
-<html lang="ru">
+<!doctype html>
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#0f172a" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <title>Админ · Adal Eval</title>
-  <link rel="stylesheet" href="/css/style.css?v=1.2.1" />
+  <title data-i18n="admin.title">Admin · Adal Eval</title>
+  <link rel="stylesheet" href="/css/style.css?v=2.0.0" />
 </head>
 <body>
   <div class="container">
-    
-    <!-- ========== ФОРМА АВТОРИЗАЦИИ АДМИНА ========== -->
-    <div id="authPanel" class="auth-panel auth-page">
-      <div class="header" style="margin-bottom:0;">
-        <div class="brand">⚙️ Админ-панель</div>
-        <div class="nav">
-          <a class="tabbtn" href="/login.html">🔙 Назад</a>
-          <button class="theme-toggle" aria-label="Тема">🌙</button>
+    <div id="authPanel" class="auth-page">
+      <header class="header">
+        <div class="brand"><svg class="icon" aria-hidden="true"><use href="/icons.svg#logo"/></svg><span>Adal Eval</span></div>
+        <div class="header-controls"><div class="lang-switch" data-lang-switch></div><button type="button" class="theme-toggle" data-i18n-aria="common.theme"></button></div>
+      </header>
+      <main class="panel-wrapper">
+        <div class="panel auth-card">
+          <h1 data-i18n="admin.signInHeading">Admin sign-in</h1>
+          <p class="text-secondary" data-i18n="admin.signInHint">Enter the administrator credentials</p>
+          <form id="authForm" novalidate>
+            <div class="field">
+          <label for="aLogin" data-i18n="admin.login">Login</label>
+          <input id="aLogin" autocomplete="username" autocapitalize="off" required />
+          <p class="field-error" id="aLogin-error" role="alert" hidden></p>
         </div>
-      </div>
-      <div class="panel-wrapper">
-        <div class="panel auth-card" style="max-width:400px;">
-          <div class="auth-icon">🔐</div>
-          <h2 style="margin:0 0 8px;">Вход в админ-панель</h2>
-          <p class="muted" style="margin:0 0 20px;">Введите учётные данные администратора</p>
-          
-          <form id="authForm">
-            <div class="form-group">
-              <label class="form-label"></label>
-              <input id="aLogin" type="text" placeholder="admin" autocomplete="username" required />
-            </div>
-            <div class="form-group">
-              <label class="form-label"></label>
-              <div style="position:relative;">
-                <input id="aPass" type="password" placeholder="Пароль" autocomplete="current-password" style="width:100%;padding-right:44px;" required />
-                <button type="button" id="toggleAdminPass" class="pass-toggle" aria-label="Показать пароль">○</button>
-              </div>
-            </div>
-            <button type="submit" class="btn primary lg" style="width:100%;">Войти</button>
-            <p id="authStatus" class="muted" style="margin-top:10px; text-align:center;"></p>
-          </form>
-          
-          <div style="margin-top:20px; text-align:center;">
-            <a href="/login.html">← Вернуться к входу пользователя</a>
+            <div class="field">
+          <label for="aPass" data-i18n="auth.password">Password</label>
+          <div class="pass-wrap">
+            <input id="aPass" type="password" autocomplete="current-password" required />
+            <button type="button" class="pass-toggle" data-pass="aPass" aria-pressed="false" data-i18n-aria="auth.showPassword"><svg class="icon" aria-hidden="true"><use href="/icons.svg#eye"/></svg></button>
           </div>
+          <p class="field-error" id="aPass-error" role="alert" hidden></p>
         </div>
-      </div>
+            <button type="submit" class="btn primary lg block" data-i18n="auth.signIn">Sign in</button>
+            <p id="authStatus" class="form-status" role="status"></p>
+          </form>
+          <a class="btn ghost block" href="/login.html"><svg class="icon" aria-hidden="true"><use href="/icons.svg#back"/></svg><span data-i18n="admin.backToStudent">Back to student sign-in</span></a>
+        </div>
+      </main>
     </div>
 
-    <!-- ========== ОСНОВНОЙ ИНТЕРФЕЙС АДМИНКИ ========== -->
-    <div id="adminApp" style="display:none;">
-      
+    <div id="adminApp" class="has-tabbar" style="display:none;">
       <header class="header">
-        <div>
-          <div class="brand">⚙️ Админ-панель</div>
-        </div>
-        <div class="header-controls">
-          <button class="theme-toggle" id="adminThemeToggle" aria-label="Тема">🌙</button>
-          <button type="button" class="nav-toggle" id="navToggle" aria-label="Меню">
-            <span class="bar"></span><span>Меню</span>
-          </button>
-        </div>
-        <nav class="nav" id="adminNav">
-          <button class="tabbtn active" data-tab="events">📅 События</button>
-          <button class="tabbtn" data-tab="criteria">📋 Критерии</button>
-          <button class="tabbtn" data-tab="users">👤 Пользователи</button>
-          <button class="tabbtn" data-tab="evals">⭐ Оценки</button>
-          <button class="theme-toggle nav-theme" id="navAdminThemeToggle" aria-label="Тема">🌙</button>
-          <button class="btn danger" id="logout">Выйти</button>
+        <div class="brand"><svg class="icon" aria-hidden="true"><use href="/icons.svg#logo"/></svg><span>Adal Eval</span><span class="badge" data-i18n="admin.badge">Admin</span></div>
+        <nav class="nav tabbar" id="adminNav" data-i18n-aria="common.sections">
+          <button type="button" class="tabbtn active" data-tab="events" aria-current="page"><svg class="icon" aria-hidden="true"><use href="/icons.svg#calendar"/></svg><span data-i18n="nav.events">Events</span></button>
+          <button type="button" class="tabbtn" data-tab="criteria"><svg class="icon" aria-hidden="true"><use href="/icons.svg#list"/></svg><span data-i18n="nav.criteria">Criteria</span></button>
+          <button type="button" class="tabbtn" data-tab="users"><svg class="icon" aria-hidden="true"><use href="/icons.svg#users"/></svg><span data-i18n="nav.users">Users</span></button>
+          <button type="button" class="tabbtn" data-tab="evals"><svg class="icon" aria-hidden="true"><use href="/icons.svg#star"/></svg><span data-i18n="nav.ratings">Ratings</span></button>
         </nav>
+        <div class="header-controls"><div class="lang-switch" data-lang-switch></div><button type="button" class="theme-toggle" data-i18n-aria="common.theme"></button><button type="button" class="icon-btn" id="logout" data-i18n-aria="common.signOut"><svg class="icon" aria-hidden="true"><use href="/icons.svg#logout"/></svg></button></div>
       </header>
 
-      <!-- Глобальный селект события (скрыт на вкладке событий) -->
       <div class="global-event-bar" id="globalEventBar">
-        <label>📅 Событие:</label>
-        <div class="searchable-select" id="eventSelectWrapper">
-          <input type="text" id="globalEventSearch" class="searchable-input" placeholder="🔍 Поиск события..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <label for="globalEventSearch" data-i18n="common.event">Event</label>
+        <div class="searchable-select grow" id="eventSelectWrapper">
+          <input type="text" id="globalEventSearch" class="searchable-input" data-i18n-placeholder="events.search" autocomplete="off" autocapitalize="off" spellcheck="false" />
           <input type="hidden" id="globalEvent" value="" />
           <div class="searchable-dropdown" id="eventDropdown"></div>
         </div>
         <span id="globalEventStatus" class="muted"></span>
       </div>
 
-      <!-- ========== TAB: СОБЫТИЯ ========== -->
+      <main>
       <section id="tab-events" class="panel">
         <div class="panel-header">
-          <h2>📅 Управление событиями</h2>
-          <span id="eventsStatus" class="muted"></span>
+          <h2 class="panel-title" data-i18n="admin.events">Events</h2>
+          <span id="eventsStatus" class="muted" role="status"></span>
         </div>
-        <div class="actions-bar">
-          <input id="eventQ" type="text" placeholder="🔍 Поиск..." style="flex:1;max-width:250px;" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" name="admin-event-search-unique" />
-          <select id="eventSort" style="width:150px;">
-            <option value="id-desc">↓ ID (новые)</option>
-            <option value="id-asc">↑ ID (старые)</option>
-            <option value="name-asc">↑ Название</option>
-            <option value="name-desc">↓ Название</option>
+        <div class="row toolbar">
+          <input id="eventQ" data-i18n-placeholder="common.search" data-i18n-aria="common.search" placeholder="Search" autocomplete="off" type="search" class="grow" />
+          <select id="eventSort" data-i18n-aria="results.sortBy">
+            <option value="id-desc" data-i18n="admin.sortNewest">Newest first</option>
+            <option value="id-asc" data-i18n="admin.sortOldest">Oldest first</option>
+            <option value="name-asc" data-i18n="admin.sortNameAsc">Name A–Z</option>
+            <option value="name-desc" data-i18n="admin.sortNameDesc">Name Z–A</option>
           </select>
-          <button id="addEvent" class="btn primary">➕ Создать событие</button>
+          <button type="button" id="addEvent" class="btn primary"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg><span data-i18n="admin.newEvent">New event</span></button>
         </div>
         <div class="tablewrap">
-          <table>
-            <thead>
-              <tr><th>ID</th><th>Название</th><th>Описание</th><th>Активно</th><th>Участников</th><th>Создано</th><th style="width:120px"></th></tr>
-            </thead>
+          <table class="stack">
+            <thead><tr><th>ID</th><th data-i18n="common.name">Name</th><th data-i18n="common.description">Description</th><th data-i18n="common.status">Status</th><th data-i18n="admin.participants">Participants</th><th data-i18n="admin.created">Created</th><th></th></tr></thead>
             <tbody id="eventsBody"></tbody>
           </table>
         </div>
       </section>
-
-      <!-- ========== TAB: КРИТЕРИИ ========== -->
       <section id="tab-criteria" class="panel" style="display:none;">
         <div class="panel-header">
-          <h2>📋 Критерии оценки</h2>
-          <span id="critStatus" class="muted"></span>
+          <h2 class="panel-title" data-i18n="admin.criteria">Criteria</h2>
+          <span id="critStatus" class="muted" role="status"></span>
         </div>
-        <p class="muted info-hint">💡 Критерии привязаны к выбранному событию</p>
-        <div class="actions-bar">
-          <button id="addCrit" class="btn primary">➕ Добавить критерий</button>
+        <p class="info-hint" data-i18n="admin.criteriaHint">Criteria belong to the selected event.</p>
+        <div class="row toolbar">
+          <button type="button" id="addCrit" class="btn primary"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg><span data-i18n="admin.addCriterion">Add criterion</span></button>
         </div>
         <div class="tablewrap">
-          <table>
-            <thead>
-              <tr><th>ID</th><th>Название</th><th>Макс.балл</th><th>Описание</th><th>Активен</th><th style="width:120px"></th></tr>
-            </thead>
+          <table class="stack">
+            <thead><tr><th>ID</th><th data-i18n="common.name">Name</th><th data-i18n="admin.maxScore">Max score</th><th data-i18n="common.description">Description</th><th data-i18n="common.status">Status</th><th></th></tr></thead>
             <tbody id="critBody"></tbody>
           </table>
         </div>
       </section>
-
-      <!-- ========== TAB: ПОЛЬЗОВАТЕЛИ ========== -->
       <section id="tab-users" class="panel" style="display:none;">
         <div class="panel-header">
-          <h2>👤 Пользователи</h2>
-          <span id="usersStatus" class="muted"></span>
+          <h2 class="panel-title" data-i18n="admin.users">Users</h2>
+          <span id="usersStatus" class="muted" role="status"></span>
         </div>
-        <div class="actions-bar">
-          <input id="userQ" type="text" placeholder="🔍 Поиск..." style="flex:1;max-width:300px;" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <input id="userGroup" type="text" placeholder="Группа" style="width:120px;" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <button id="reloadUsers" class="btn">↻</button>
-          <button id="addUser" class="btn primary">➕ Добавить</button>
+        <div class="row toolbar">
+          <input id="userQ" data-i18n-placeholder="common.search" data-i18n-aria="common.search" placeholder="Search" autocomplete="off" type="search" class="grow" />
+          <input id="userGroup" data-i18n-placeholder="common.group" data-i18n-aria="common.group" placeholder="Group" autocomplete="off" class="narrow" />
+          <button type="button" id="reloadUsers" class="btn icon-only" data-i18n-aria="common.refresh"><svg class="icon" aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+          <button type="button" id="addUser" class="btn primary"><svg class="icon" aria-hidden="true"><use href="/icons.svg#plus"/></svg><span data-i18n="common.add">Add</span></button>
         </div>
         <div class="tablewrap">
-          <table>
-            <thead>
-              <tr><th>ID</th><th>ФИО</th><th>Группа</th><th>Ник</th><th>Активен</th><th style="width:180px"></th></tr>
-            </thead>
+          <table class="stack">
+            <thead><tr><th>ID</th><th data-i18n="profile.fullName">Full name</th><th data-i18n="common.group">Group</th><th data-i18n="auth.nickname">Nickname</th><th data-i18n="common.status">Status</th><th></th></tr></thead>
             <tbody id="usersBody"></tbody>
           </table>
         </div>
       </section>
-
-      <!-- ========== TAB: ОЦЕНКИ ========== -->
       <section id="tab-evals" class="panel" style="display:none;">
         <div class="panel-header">
-          <h2>⭐ Все оценки</h2>
-          <span id="evalsStatus" class="muted"></span>
+          <h2 class="panel-title" data-i18n="admin.ratings">All ratings</h2>
+          <span id="evalsStatus" class="muted" role="status"></span>
         </div>
-        <p class="muted info-hint">💡 Показаны оценки для выбранного события</p>
-        
-        <!-- Переключатель режимов -->
-        <div class="view-toggle" style="margin-bottom:12px;">
-          <button class="view-btn active" data-view="detail">📋 Детально</button>
-          <button class="view-btn" data-view="report">📊 Отчёт</button>
+        <div class="view-toggle">
+          <button type="button" class="view-btn active" data-view="detail" aria-pressed="true" data-i18n="admin.viewDetail">Each rating</button>
+          <button type="button" class="view-btn" data-view="report" aria-pressed="false" data-i18n="admin.viewReport">Report</button>
         </div>
-        
-        <div class="actions-bar">
-          <input id="evalQ" type="text" placeholder="🔍 Поиск..." style="flex:1;max-width:200px;" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <input id="evalGroup" type="text" placeholder="Группа" style="width:100px;" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
-          <button id="reloadEvals" class="btn">↻</button>
-          <button id="exportExcel" class="btn primary">📥 Excel</button>
-          <button id="purgeEvals" class="btn danger">🗑️ Удалить все</button>
+        <div class="row toolbar">
+          <input id="evalQ" data-i18n-placeholder="common.search" data-i18n-aria="common.search" placeholder="Search" autocomplete="off" type="search" class="grow" />
+          <input id="evalGroup" data-i18n-placeholder="common.group" data-i18n-aria="common.group" placeholder="Group" autocomplete="off" class="narrow" />
+          <button type="button" id="reloadEvals" class="btn icon-only" data-i18n-aria="common.refresh"><svg class="icon" aria-hidden="true"><use href="/icons.svg#refresh"/></svg></button>
+          <button type="button" id="exportExcel" class="btn primary"><svg class="icon" aria-hidden="true"><use href="/icons.svg#download"/></svg><span>Excel</span></button>
+          <button type="button" id="purgeEvals" class="btn danger"><svg class="icon" aria-hidden="true"><use href="/icons.svg#trash"/></svg><span data-i18n="admin.deleteAll">Delete all</span></button>
         </div>
         <div class="tablewrap">
-          <table>
+          <table class="stack">
             <thead id="evalsHead"></thead>
             <tbody id="evalsBody"></tbody>
           </table>
         </div>
       </section>
-
+      </main>
     </div>
   </div>
 
-  <!-- ========== МОДАЛКА: СОБЫТИЕ ========== -->
   <div class="modal" id="eventModal">
-    <div class="modal-content" style="max-width:500px;">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="eTitle" tabindex="-1" style="max-width:500px;">
       <div class="modal-header">
-        <h3 id="eTitle">📅 Событие</h3>
-        <button class="modal-close" id="eClose">✕</button>
+        <div><h3 id="eTitle" ></h3></div>
+        <button type="button" class="modal-close" id="eClose" data-close data-i18n-aria="common.close"><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="form-group">
-          <label class="form-label">Название</label>
-          <input id="eName" type="text" placeholder="Название события" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <form id="eventForm" novalidate>
+          <div class="field">
+          <label for="eName" data-i18n="common.name">Name</label>
+          <input id="eName" maxlength="200" autocomplete="off" required />
+          <p class="field-error" id="eName-error" role="alert" hidden></p>
         </div>
-        <div class="form-group">
-          <label class="form-label">Описание</label>
-          <textarea id="eDesc" rows="3" placeholder="Описание (необязательно)" autocomplete="off"></textarea>
+          <div class="field"><label for="eDesc" data-i18n="common.descriptionOptional">Description (optional)</label><textarea id="eDesc" rows="3"></textarea></div>
+          <label class="check"><input id="eActive" type="checkbox" checked /> <span data-i18n="admin.active">Active</span></label>
+          <div class="row end">
+          <button type="button" id="eCancel" class="btn" data-i18n="common.cancel">Cancel</button>
+          <button type="submit" id="eSave" class="btn primary" data-i18n="common.save">Save</button>
         </div>
-        <div class="form-group">
-          <label><input id="eActive" type="checkbox" checked /> Активно</label>
-        </div>
-        <div class="row" style="margin-top:16px;gap:10px;">
-          <button id="eSave" class="btn primary">💾 Сохранить</button>
-          <button id="eCancel" class="btn">Отмена</button>
-        </div>
-        <p id="eStatus" class="muted" style="margin-top:10px;"></p>
+          <p id="eStatus" class="form-status" role="alert"></p>
+        </form>
       </div>
     </div>
   </div>
-
-  <!-- ========== МОДАЛКА: КРИТЕРИЙ ========== -->
   <div class="modal" id="critModal">
-    <div class="modal-content" style="max-width:500px;">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="cTitle" tabindex="-1" style="max-width:500px;">
       <div class="modal-header">
-        <h3 id="cTitle">📋 Критерий</h3>
-        <button class="modal-close" id="cClose">✕</button>
+        <div><h3 id="cTitle" ></h3></div>
+        <button type="button" class="modal-close" id="cClose" data-close data-i18n-aria="common.close"><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="form-group">
-          <label class="form-label">Название</label>
-          <input id="cName" type="text" placeholder="Название критерия" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <form id="critForm" novalidate>
+          <div class="field">
+          <label for="cName" data-i18n="common.name">Name</label>
+          <input id="cName" maxlength="120" autocomplete="off" required />
+          <p class="field-error" id="cName-error" role="alert" hidden></p>
         </div>
-        <div class="form-group">
-          <label class="form-label">Максимальный балл</label>
-          <input id="cMax" type="number" step="1" min="1" value="10" style="width:120px;" autocomplete="off" />
+          <div class="field">
+          <label for="cMax" data-i18n="admin.maxScore">Max score</label>
+          <input id="cMax" type="number" step="1" min="1" value="10" class="narrow" required />
+          <p class="field-error" id="cMax-error" role="alert" hidden></p>
         </div>
-        <div class="form-group">
-          <label class="form-label">Описание</label>
-          <textarea id="cDesc" rows="2" placeholder="Описание (необязательно)" autocomplete="off"></textarea>
+          <div class="field"><label for="cDesc" data-i18n="common.descriptionOptional">Description (optional)</label><textarea id="cDesc" rows="3"></textarea></div>
+          <label class="check"><input id="cActive" type="checkbox" checked /> <span data-i18n="admin.active">Active</span></label>
+          <div class="row end">
+          <button type="button" id="cCancel" class="btn" data-i18n="common.cancel">Cancel</button>
+          <button type="submit" id="cSave" class="btn primary" data-i18n="common.save">Save</button>
         </div>
-        <div class="form-group">
-          <label><input id="cActive" type="checkbox" checked /> Активен</label>
-        </div>
-        <div class="row" style="margin-top:16px;gap:10px;">
-          <button id="cSave" class="btn primary">💾 Сохранить</button>
-          <button id="cCancel" class="btn">Отмена</button>
-        </div>
-        <p id="cStatus" class="muted" style="margin-top:10px;"></p>
+          <p id="cStatus" class="form-status" role="alert"></p>
+        </form>
       </div>
     </div>
   </div>
-
-  <!-- ========== МОДАЛКА: ПОЛЬЗОВАТЕЛЬ ========== -->
   <div class="modal" id="userModal">
-    <div class="modal-content" style="max-width:500px;">
+    <div class="modal-content" role="dialog" aria-modal="true" aria-labelledby="uTitle" tabindex="-1" style="max-width:500px;">
       <div class="modal-header">
-        <h3 id="uTitle">👤 Пользователь</h3>
-        <button class="modal-close" id="uClose">✕</button>
+        <div><h3 id="uTitle" ></h3></div>
+        <button type="button" class="modal-close" id="uClose" data-close data-i18n-aria="common.close"><svg class="icon" aria-hidden="true"><use href="/icons.svg#close"/></svg></button>
       </div>
       <div class="modal-body">
-        <div class="form-group">
-          <label class="form-label">ФИО</label>
-          <input id="uFull" type="text" placeholder="ФИО" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+        <form id="userForm" novalidate>
+          <div class="field">
+          <label for="uFull" data-i18n="profile.fullName">Full name</label>
+          <input id="uFull" maxlength="200" autocomplete="off" required />
+          <p class="field-error" id="uFull-error" role="alert" hidden></p>
         </div>
-        <div class="form-group">
-          <label class="form-label">Группа</label>
-          <input id="uGrp" type="text" placeholder="Группа" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="field">
+          <label for="uGrp" data-i18n="common.group">Group</label>
+          <input id="uGrp" maxlength="64" autocomplete="off" required />
+          <p class="field-error" id="uGrp-error" role="alert" hidden></p>
         </div>
-        <div class="form-group">
-          <label class="form-label">Никнейм</label>
-          <input id="uNick" type="text" placeholder="Никнейм" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" />
+          <div class="field">
+          <label for="uNick" data-i18n="auth.nickname">Nickname</label>
+          <input id="uNick" maxlength="64" autocomplete="off" autocapitalize="off" required />
+          <p class="field-error" id="uNick-error" role="alert" hidden></p>
         </div>
-        <div class="form-group" id="uPassGroup" style="display:none;">
-          <label class="form-label">Пароль</label>
-          <input id="uPass" type="password" placeholder="Пароль (мин. 6 символов)" autocomplete="new-password" />
+          <div id="uPassGroup" style="display:none;">
+          <div class="field">
+          <label for="uPass" data-i18n="auth.passwordNew">Password (6+ characters)</label>
+          <div class="pass-wrap">
+            <input id="uPass" type="password" autocomplete="new-password" minlength="6" required />
+            <button type="button" class="pass-toggle" data-pass="uPass" aria-pressed="false" data-i18n-aria="auth.showPassword"><svg class="icon" aria-hidden="true"><use href="/icons.svg#eye"/></svg></button>
+          </div>
+          <p class="field-error" id="uPass-error" role="alert" hidden></p>
         </div>
-        <div class="form-group">
-          <label><input id="uActive" type="checkbox" checked /> Активен</label>
+          </div>
+          <label class="check"><input id="uActive" type="checkbox" checked /> <span data-i18n="admin.active">Active</span></label>
+          <div class="row end">
+          <button type="button" id="uCancel" class="btn" data-i18n="common.cancel">Cancel</button><button type="button" id="uResetPass" class="btn" style="display:none;"><svg class="icon" aria-hidden="true"><use href="/icons.svg#key"/></svg><span data-i18n="admin.resetPassword">Reset password</span></button>
+          <button type="submit" id="uSave" class="btn primary" data-i18n="common.save">Save</button>
         </div>
-        <div class="row" style="margin-top:16px;gap:10px;">
-          <button id="uSave" class="btn primary">💾 Сохранить</button>
-          <button id="uResetPass" class="btn" style="display:none;">🔑 Сбросить пароль</button>
-          <button id="uCancel" class="btn">Отмена</button>
-        </div>
-        <p id="uStatus" class="muted" style="margin-top:10px;"></p>
+          <p id="uStatus" class="form-status" role="alert"></p>
+        </form>
       </div>
     </div>
   </div>
 
-  <script type="module" src="/js/admin.js?v=1.2.1"></script>
+  <script type="module" src="/js/admin.js?v=2.0.0"></script>
 </body>
 </html>

@@ -77,7 +77,7 @@ def test_password_reset_is_sent_in_the_body(tmp_path):
 
 def test_timestamps_without_a_zone_are_read_as_utc(tmp_path):
     same = run_js(tmp_path, "common.js", """
-        return fmtDate('2030-01-01T12:00:00') === new Date('2030-01-01T12:00:00Z').toLocaleString();
+        return fmtDate('2030-01-01T12:00:00') === new Date('2030-01-01T12:00:00Z').toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
     """)
     offset = run_js(tmp_path, "common.js", "return new Date(2030, 0, 1).getTimezoneOffset();")
     assert offset == -540, "the test zone was not applied"

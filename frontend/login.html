@@ -1,95 +1,70 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#161b22" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
-  <title>Вход</title>
-  <link rel="stylesheet" href="/css/style.css?v=1.2.1" />
+  <title data-i18n="auth.loginTitle">Sign in · Adal Eval</title>
+  <link rel="stylesheet" href="/css/style.css?v=2.0.0" />
 </head>
 <body class="auth-page">
   <div class="container">
     <header class="header">
-      <div class="brand">📚 Платформа оценивания Adal Eval</div>
-      <div class="header-controls">
-        <button class="theme-toggle" id="loginThemeToggle" aria-label="Переключить тему">🌙</button>
-        <button type="button" class="nav-toggle" id="navToggle" aria-label="Меню">
-          <span class="bar"></span>
-          <span>Меню</span>
-        </button>
-      </div>
-      <nav class="nav" id="loginNav">
-        <a class="tabbtn" href="/register.html">📝 Регистрация</a>
-        <button class="theme-toggle nav-theme" aria-label="Переключить тему">🌙</button>
-      </nav>
+      <div class="brand"><svg class="icon" aria-hidden="true"><use href="/icons.svg#logo"/></svg><span>Adal Eval</span></div>
+      <div class="header-controls"><div class="lang-switch" data-lang-switch></div><button type="button" class="theme-toggle" data-i18n-aria="common.theme"></button></div>
     </header>
-
-    <div class="panel-wrapper">
-      <div class="panel auth-card" style="margin-top:20px; max-width:460px;">
-      <div class="auth-icon">🔐</div>
-      <h2 style="margin:0 0 8px 0;">Вход в систему</h2>
-      <p class="text-secondary" style="margin:0 0 24px 0;">Введите никнейм и пароль для входа</p>
-
-      <form id="form">
-        <div class="row">
-          <input id="nickname" placeholder="Никнейм" autocomplete="username" style="flex:1" required />
+    <main class="panel-wrapper">
+      <div class="panel auth-card">
+        <h1 data-i18n="auth.signInHeading">Sign in</h1>
+        <p class="text-secondary" data-i18n="auth.signInHint">Enter your nickname and password</p>
+        <form id="form" novalidate>
+        <div class="field">
+          <label for="nickname" data-i18n="auth.nickname">Nickname</label>
+          <input id="nickname" autocomplete="username" autocapitalize="off" spellcheck="false" required />
+          <p class="field-error" id="nickname-error" role="alert" hidden></p>
         </div>
-        <div class="row" style="margin-top:12px;">
-          <div style="flex:1;position:relative;">
-            <input id="password" type="password" placeholder="Пароль" autocomplete="current-password" style="width:100%;padding-right:44px;" required />
-            <button type="button" id="togglePass" class="pass-toggle" aria-label="Показать пароль">○</button>
+        <div class="field">
+          <label for="password" data-i18n="auth.password">Password</label>
+          <div class="pass-wrap">
+            <input id="password" type="password" autocomplete="current-password" required />
+            <button type="button" class="pass-toggle" data-pass="password" aria-pressed="false" data-i18n-aria="auth.showPassword"><svg class="icon" aria-hidden="true"><use href="/icons.svg#eye"/></svg></button>
           </div>
+          <p class="field-error" id="password-error" role="alert" hidden></p>
         </div>
-
-        <div class="row" style="margin-top:16px;">
-          <button class="btn primary lg" type="submit" style="flex:1">Войти</button>
-        </div>
-        <div class="row" style="margin-top:12px;">
-          <a class="btn ghost" href="/admin.html" style="flex:1;text-align:center">⚙️ Админ-панель</a>
-        </div>
-        <div style="margin-top:12px;text-align:center;">
-          <span id="status" class="muted"></span>
-        </div>
-        <div class="auth-help" style="margin-top:10px;text-align:center;font-size:14px;">
-          Нет аккаунта? <a href="/register.html">Зарегистрироваться</a>
-        </div>
-      </form>
-    </div>
-    </div>
+          <button class="btn primary lg block" type="submit" data-i18n="auth.signIn">Sign in</button>
+          <p id="status" class="form-status" role="status"></p>
+          <p class="auth-help"><span data-i18n="auth.noAccount">No account?</span> <a href="/register.html" data-i18n="auth.register">Sign up</a></p>
+          <a class="btn ghost block" href="/admin.html"><svg class="icon" aria-hidden="true"><use href="/icons.svg#settings"/></svg><span data-i18n="admin.panel">Admin panel</span></a>
+        </form>
+      </div>
+    </main>
   </div>
 
   <script type="module">
-    import { api, setToken, qs, initCommon, initNavToggle, toast } from '/js/common.js';
+    import { api, setToken, qs, initCommon, toast, validateForm, showError, initPasswordToggles } from '/js/common.js';
+    import { initI18n, t } from '/js/i18n.js';
 
+    await initI18n();
     initCommon();
-    initNavToggle();
+    initPasswordToggles();
 
     const form = qs('#form');
     const status = qs('#status');
-    
-    // Toggle password visibility
-    const passInput = qs('#password');
-    const toggleBtn = qs('#togglePass');
-    toggleBtn.addEventListener('click', () => {
-      const isPassword = passInput.type === 'password';
-      passInput.type = isPassword ? 'text' : 'password';
-      toggleBtn.textContent = isPassword ? '◉' : '○';
-    });
 
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
-      status.textContent = 'Вход...';
+      if (!validateForm(form)) return;
+      status.textContent = t('auth.signingIn');
       try {
         const nickname = qs('#nickname').value.trim();
         const password = qs('#password').value;
         const res = await api('/api/auth/login', { method: 'POST', body: { nickname, password }, auth: 'none' });
         setToken(res.access_token);
-        toast('Успешный вход!', 'success', 2000);
+        toast(t('auth.signedIn'), 'success', 2000);
         setTimeout(() => location.href = '/index.html', 500);
       } catch (err) {
-        status.textContent = err.message;
-        toast(err.message, 'error');
+        showError(status, err);
       }
     });
   </script>

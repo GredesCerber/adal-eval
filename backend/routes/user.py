@@ -5,13 +5,14 @@ import io
 from collections import defaultdict
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
 from sqlalchemy import and_, func, distinct, or_
 from sqlalchemy.orm import Session, joinedload
 
 from ..database import get_db
+from ..errors import fail
 from ..deps import get_current_user
 from ..models import (
     Criterion,
@@ -51,21 +52,18 @@ def _is_participant(db: Session, event_id: int, user_id: int) -> bool:
 
 def _require_rater(db: Session, event_id: int, rater: User) -> None:
     if not _is_participant(db, event_id, rater.id):
-        raise HTTPException(status_code=403, detail="Сначала прикрепитесь к событию")
+        raise fail("join_first")
 
 
 def _check_scores(payload: CreateEvaluationRequest, active_criteria: dict[int, Criterion]) -> None:
     if not payload.scores:
-        raise HTTPException(status_code=400, detail="Введите хотя бы одну оценку")
+        raise fail("no_scores")
     for item in payload.scores:
         crit = active_criteria.get(item.criterion_id)
         if not crit:
-            raise HTTPException(status_code=400, detail="Критерий не найден или неактивен")
+            raise fail("criterion_unavailable")
         if item.score > int(crit.max_score):
-            raise HTTPException(
-                status_code=400,
-                detail=f"Оценка по критерию '{crit.name}' превышает максимум ({int(crit.max_score)})",
-            )
+            raise fail("score_too_high", criterion=crit.name, max=int(crit.max_score))
 
 
 def _criteria_labels(criteria: list[Criterion]) -> dict[int, str]:
@@ -305,7 +303,7 @@ def me(current: User = Depends(get_current_user)):
 @router.post("/me/password", response_model=dict)
 def change_password(payload: ChangePasswordRequest, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
     if not verify_password(payload.old_password, current.password_hash):
-        raise HTTPException(status_code=400, detail="Старый пароль указан неверно")
+        raise fail("wrong_old_password")
     current.password_hash = hash_password(payload.new_password)
     db.add(current)
     db.commit()
@@ -320,24 +318,24 @@ def update_me(payload: UserSelfUpdate, db: Session = Depends(get_db), current: U
     if payload.nickname is not None:
         new_nick = payload.nickname.strip()
         if not new_nick:
-            raise HTTPException(status_code=400, detail="Никнейм не может быть пустым")
+            raise fail("nickname_empty")
         other = db.query(User).filter(User.nickname == new_nick, User.id != current.id).first()
         if other:
-            raise HTTPException(status_code=400, detail="Никнейм уже занят")
+            raise fail("nickname_taken")
         current.nickname = new_nick
         changed = True
 
     if payload.full_name is not None:
         new_full = payload.full_name.strip()
         if not new_full:
-            raise HTTPException(status_code=400, detail="ФИО не может быть пустым")
+            raise fail("name_empty")
         current.full_name = new_full
         changed = True
 
     if payload.group is not None:
         new_group = payload.group.replace(" ", "").strip()
         if not new_group:
-            raise HTTPException(status_code=400, detail="Группа не может быть пустой")
+            raise fail("group_empty")
         current.group = new_group
         changed = True
 
@@ -431,7 +429,7 @@ def student_evaluations(
 ):
     target = db.query(User).filter(User.id == target_id, User.is_active.is_(True)).first()
     if not target:
-        raise HTTPException(status_code=404, detail="Студент не найден")
+        raise fail("student_not_found")
 
     stats = get_stats_for_target(db, target_id=target_id)
     # keep only latest evaluation per rater to avoid clutter
@@ -459,30 +457,30 @@ def student_evaluations(
 @router.post("/students/{target_id}/evaluate", response_model=dict)
 def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Session = Depends(get_db), current: User = Depends(get_current_user)):
     if target_id == current.id:
-        raise HTTPException(status_code=400, detail="Нельзя оценивать самого себя")
+        raise fail("self_rating")
 
     target = db.query(User).filter(User.id == target_id, User.is_active.is_(True)).first()
     if not target:
-        raise HTTPException(status_code=404, detail="Студент не найден")
+        raise fail("student_not_found")
 
     # Проверка события (если указано)
     event_id = payload.event_id
     if event_id is not None:
         event = db.query(Event).filter(Event.id == event_id).first()
         if not event:
-            raise HTTPException(status_code=404, detail="Событие не найдено")
+            raise fail("event_not_found")
         if not event.is_active:
-            raise HTTPException(status_code=400, detail="Событие неактивно. Нельзя выставлять оценки.")
+            raise fail("event_inactive")
         _require_rater(db, event_id, current)
         if not _is_participant(db, event_id, target_id):
-            raise HTTPException(status_code=400, detail="Этот студент не участвует в событии")
+            raise fail("not_a_participant")
 
     # Without an event only global criteria apply, so event scores cannot be touched.
     criteria_q = db.query(Criterion).filter(Criterion.active.is_(True), Criterion.event_id == event_id)
     active_criteria = {c.id: c for c in criteria_q.all()}
     
     if not active_criteria:
-        raise HTTPException(status_code=400, detail="Нет активных критериев")
+        raise fail("no_criteria")
 
     _check_scores(payload, active_criteria)
 
@@ -565,9 +563,9 @@ def create_event_evaluation(
     # Проверка события
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     if not event.is_active:
-        raise HTTPException(status_code=400, detail="Событие неактивно. Нельзя выставлять оценки.")
+        raise fail("event_inactive")
 
     # Получаем критерии события
     active_criteria = {c.id: c for c in db.query(Criterion).filter(
@@ -576,7 +574,7 @@ def create_event_evaluation(
     ).all()}
     
     if not active_criteria:
-        raise HTTPException(status_code=400, detail="Нет активных критериев для этого события")
+        raise fail("no_criteria")
 
     _require_rater(db, event_id, current)
     _check_scores(payload, active_criteria)
@@ -586,18 +584,18 @@ def create_event_evaluation(
     target_name_normalized = normalize_full_name(target_name) if target_name else None
 
     if not target_name:
-        raise HTTPException(status_code=400, detail="Укажите ФИО участника (target_name)")
+        raise fail("target_name_required")
 
     # Нельзя оценивать себя
     if target_name_normalized and normalize_full_name(current.full_name) == target_name_normalized:
-        raise HTTPException(status_code=400, detail="Нельзя оценивать самого себя")
+        raise fail("self_rating")
 
     registered = db.query(User.full_name).join(EventParticipant, EventParticipant.user_id == User.id)
     if any(
         normalize_full_name(full_name) == target_name_normalized
         for (full_name,) in registered.filter(EventParticipant.event_id == event_id)
     ):
-        raise HTTPException(status_code=400, detail="Этот участник есть в списке: оцените его из списка")
+        raise fail("in_participant_list")
 
     # Ищем существующую оценку для этого участника от этого оценщика в этом событии
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
