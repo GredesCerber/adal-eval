@@ -116,3 +116,13 @@ def test_language_choice_and_plurals(tmp_path):
     """)
     assert result["chosen"] == ["kk", "en", "ru", "ru"]
     assert result["plural"] == ["1 оценка", "2 оценки", "5 оценок", "21 оценка"]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_kazakh_dates_and_numbers_do_not_depend_on_kazakh_browser_data(tmp_path):
+    kk = json.dumps(DICTS["kk"], ensure_ascii=False)
+    result = run_js(tmp_path, "common.js", f"""
+        setDictionary('kk', {kk});
+        return [fmtDate('2030-12-22T12:00:00'), formatNumber(9, 1)];
+    """)
+    assert result == ["22.12.2030, 21:00", "9,0"]

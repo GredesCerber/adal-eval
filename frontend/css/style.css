@@ -266,7 +266,7 @@ td > .icon-btn { margin: 2px; }
 }
 
 /* ====== Phone: table rows become cards ====== */
-@media (max-width: 640px) {
+@media (max-width: 800px) {
   .container { padding: 12px; }
   .panel { padding: 14px; }
   .toolbar > * { flex: 1 1 100%; }

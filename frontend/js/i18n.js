@@ -1,7 +1,8 @@
 // Interface languages: dictionaries in /i18n/*.json, no build step.
 export const LANGS = ['en', 'ru', 'kk'];
 export const LANG_KEY = 'sep.lang';
-const LOCALES = { en: 'en-GB', ru: 'ru-RU', kk: 'kk-KZ' };
+// Kazakh uses the Russian numeric formats: many browsers ship no Kazakh date or number data.
+const LOCALES = { en: 'en-GB', ru: 'ru-RU', kk: 'ru-RU' };
 
 let lang = 'en';
 let messages = {};
@@ -30,6 +31,11 @@ export function locale() {
   return LOCALES[lang];
 }
 
+// Kazakh dates stay numeric, so that no Russian month name appears.
+export function dateOptions() {
+  return { dateStyle: lang === 'kk' ? 'short' : 'medium', timeStyle: 'short' };
+}
+
 export function formatNumber(value, digits = 0) {
   return new Intl.NumberFormat(locale(), { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(value);
 }
@@ -41,7 +47,7 @@ export function hasKey(key) {
 export function t(key, params = {}) {
   let text = messages[key] ?? fallback[key] ?? key;
   if (typeof text === 'object') {
-    text = text[new Intl.PluralRules(locale()).select(Number(params.count))] ?? text.other;
+    text = text[new Intl.PluralRules(lang).select(Number(params.count))] ?? text.other;
   }
   return text.replace(/\{(\w+)\}/g, (match, name) => (name in params ? String(params[name]) : match));
 }
