@@ -3,9 +3,8 @@ from __future__ import annotations
 
 import sqlite3
 
-from sqlalchemy import create_engine, inspect
-
 import pytest
+from sqlalchemy import create_engine
 
 
 @pytest.fixture()
@@ -41,23 +40,74 @@ def test_the_administrator_can_open_an_event_to_everyone(client, api, rated):
     assert all(seen_by(client, rated["outsider"], rated))
 
 
-def test_an_older_database_gains_the_column_and_keeps_its_events_open(tmp_path):
-    from backend.migrations import migrate
+OLD_EVENTS = """
+    CREATE TABLE events (id INTEGER PRIMARY KEY, name VARCHAR(200), description TEXT, is_active BOOLEAN,
+                         created_at DATETIME, updated_at DATETIME);
+    INSERT INTO events VALUES (1, 'Old event', '', 1, '2024-01-01', '2024-01-01');
+"""
 
+
+def old_database(tmp_path, script):
     path = tmp_path / "old.db"
     connection = sqlite3.connect(path)
-    connection.executescript("""
-        CREATE TABLE events (id INTEGER PRIMARY KEY, name VARCHAR(200), description TEXT, is_active BOOLEAN,
-                             created_at DATETIME, updated_at DATETIME);
-        INSERT INTO events VALUES (1, 'Old event', '', 1, '2024-01-01', '2024-01-01');
-    """)
+    connection.executescript(script)
     connection.close()
+    return path
+
+
+def read(path, query):
+    connection = sqlite3.connect(path)
+    try:
+        return connection.execute(query).fetchall()
+    finally:
+        connection.close()
+
+
+def upgrade(path):
+    from backend.migrations import migrate
 
     engine = create_engine(f"sqlite:///{path.as_posix()}")
     migrate(engine)
-    migrate(engine)  # running it again changes nothing
-    assert "ratings_public" in [c["name"] for c in inspect(engine).get_columns("events")]
     engine.dispose()
-    connection = sqlite3.connect(path)
-    assert connection.execute("SELECT name, ratings_public FROM events").fetchall() == [("Old event", 1)]
-    connection.close()
+
+
+def test_an_older_database_gains_the_column_and_its_events_stay_closed(tmp_path):
+    path = old_database(tmp_path, OLD_EVENTS)
+    upgrade(path)
+    upgrade(path)  # running it again changes nothing
+    assert read(path, "SELECT name, ratings_public FROM events") == [("Old event", 0)]
+
+
+def test_events_an_earlier_upgrade_opened_are_closed_unless_the_administrator_opened_them(tmp_path):
+    """The first version of this column opened every existing event by itself."""
+    path = old_database(tmp_path, OLD_EVENTS + """
+        ALTER TABLE events ADD COLUMN ratings_public BOOLEAN NOT NULL DEFAULT TRUE;
+        INSERT INTO events VALUES (2, 'Renamed only', '', 1, '2024-01-01', '2024-01-01', 1);
+        INSERT INTO events VALUES (3, 'Opened later', '', 1, '2024-01-01', '2024-01-01', 1);
+        INSERT INTO events VALUES (4, 'Created open', '', 1, '2024-01-01', '2024-01-01', 1);
+        CREATE TABLE audit_logs (id INTEGER PRIMARY KEY, actor_type VARCHAR(32) NOT NULL, actor_user_id INTEGER,
+                                 action VARCHAR(120) NOT NULL, entity_type VARCHAR(64) NOT NULL, entity_id INTEGER,
+                                 before_json TEXT NOT NULL, after_json TEXT NOT NULL, created_at DATETIME NOT NULL,
+                                 ip VARCHAR(64) NOT NULL);
+        INSERT INTO audit_logs VALUES
+            (1, 'admin', NULL, 'update', 'event', 2, '{"ratings_public": true}', '{"ratings_public": true}', '2026-12-22', ''),
+            (2, 'admin', NULL, 'update', 'event', 3, '{"ratings_public": false}', '{"ratings_public": true}', '2026-12-22', ''),
+            (3, 'admin', NULL, 'create', 'event', 4, '', '{"ratings_public": true}', '2026-12-22', ''),
+            (4, 'admin', NULL, 'create', 'criterion', 1, '', '{"ratings_public": true}', '2026-12-22', ''),
+            (5, 'admin', NULL, 'delete', 'event', 1, '{"name": "x"}', '', '2026-12-22', '');
+    """)
+    upgrade(path)
+    upgrade(path)
+    assert read(path, "SELECT id, ratings_public FROM events ORDER BY id") == [(1, 0), (2, 0), (3, 1), (4, 1)]
+    # Each closed event is noted in the audit log, once.
+    assert read(path, "SELECT entity_id, action FROM audit_logs WHERE actor_type = 'system' ORDER BY entity_id") == [
+        (1, "update"), (2, "update")]
+
+
+def test_an_event_opened_by_the_administrator_stays_open_after_a_restart(client, api, rated):
+    from backend.database import engine
+    from backend.migrations import migrate
+
+    api.admin("PATCH", f"/api/admin/events/{rated['event']['id']}", json={"ratings_public": True})
+    migrate(engine)
+    assert all(seen_by(client, rated["outsider"], rated))
