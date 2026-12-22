@@ -5,12 +5,12 @@ from collections import defaultdict
 from typing import Optional
 
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
-from sqlalchemy import or_, select
-from sqlalchemy.orm import Session, joinedload
+from sqlalchemy import and_, or_, select
+from sqlalchemy.orm import Session, aliased, joinedload
 
 from .anomalies import Stat, compute_stat, zscore
 from .config import settings
-from .models import Criterion, Evaluation, EvaluationScore, Event, EventParticipant
+from .models import Criterion, Evaluation, EvaluationScore, Event, EventParticipant, User
 
 
 def clamp_score(value: float, *, max_score: float) -> float:
@@ -36,9 +36,20 @@ def safe_cell(value):
 def visible_to(user_id: int):
     """Condition on Evaluation: the ratings this signed-in user may read."""
     return or_(
-        Evaluation.event_id.is_(None),
+        # A rating outside any event has no participants: only the two people in it.
+        and_(Evaluation.event_id.is_(None), or_(Evaluation.rater_id == user_id, Evaluation.target_id == user_id)),
         Evaluation.event_id.in_(select(Event.id).where(Event.ratings_public.is_(True))),
         Evaluation.event_id.in_(select(EventParticipant.event_id).where(EventParticipant.user_id == user_id)),
+    )
+
+
+def shares_event_with(user_id: int):
+    """Condition on User: people who take part in at least one event together with this user."""
+    mine = aliased(EventParticipant)
+    return User.id.in_(
+        select(EventParticipant.user_id)
+        .join(mine, mine.event_id == EventParticipant.event_id)
+        .where(mine.user_id == user_id)
     )
 
 
