@@ -466,7 +466,7 @@ async function loadResults() {
 
     qs('#resultsBody').innerHTML = rows.map((r, index) => `
       <tr>
-        <td>${escapeHtml(r.display_name || r.student_full_name)}</td>
+        <td>${escapeHtml(r.display_name || r.student_full_name)} <span class="muted">${r.nickname ? `@${escapeHtml(r.nickname)}` : escapeHtml(t('results.external'))}</span></td>
         <td>${escapeHtml(r.group || '—')}</td>
         ${criteriaKeys.map(k => `<td>${score(r.criteria[k])}</td>`).join('')}
         <td><b>${score(r.overall_mean)}</b></td>
@@ -486,7 +486,7 @@ async function loadResults() {
 }
 
 function detailParams(row, eventId) {
-  return new URLSearchParams({ normalized_name: row.normalized_name, event_id: eventId });
+  return new URLSearchParams({ key: row.key, event_id: eventId });
 }
 
 async function openDetailModal(row, eventId) {

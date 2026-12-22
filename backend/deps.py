@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
 from .errors import fail
+from .limiter import clear, client_ip, register_attempt
 from .models import User
 from .security import decode_token, password_fingerprint
 
@@ -47,9 +48,11 @@ def require_admin(
     if creds is None:
         raise fail("admin_auth_required")
 
+    register_attempt(f"admin:{creds.username}", request)
     ok_login = secrets.compare_digest(creds.username.encode(), settings.admin_login.encode())
     ok_pass = secrets.compare_digest(creds.password.encode(), settings.admin_password.encode())
     if not (ok_login and ok_pass):
         raise fail("bad_admin_credentials")
 
-    return request.client.host if request.client else ""
+    clear(f"admin:{creds.username}", request)
+    return client_ip(request)

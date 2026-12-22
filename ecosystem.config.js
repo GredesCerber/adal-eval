@@ -37,7 +37,7 @@ module.exports = {
       name: 'adal-eval-api',
       cwd: __dirname,
       script: python,
-      args: `-m uvicorn backend.main:app --host ${host} --port ${portArg}`,
+      args: `-m uvicorn backend.main:app --host ${host} --port ${portArg} --no-proxy-headers`,
       env: {
         PYTHONUNBUFFERED: '1'
       },

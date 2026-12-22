@@ -316,10 +316,12 @@ function openEventModal(id = null) {
     qs('#eName').value = e?.name || '';
     qs('#eDesc').value = e?.description || '';
     qs('#eActive').checked = e?.is_active ?? true;
+    qs('#ePublic').checked = e?.ratings_public ?? false;
   } else {
     qs('#eName').value = '';
     qs('#eDesc').value = '';
     qs('#eActive').checked = true;
+    qs('#ePublic').checked = false;
   }
   openModal('eventModal');
 }
@@ -333,7 +335,8 @@ async function saveEvent(event) {
     const body = {
       name: qs('#eName').value.trim(),
       description: qs('#eDesc').value.trim(),
-      is_active: qs('#eActive').checked
+      is_active: qs('#eActive').checked,
+      ratings_public: qs('#ePublic').checked
     };
 
     if (editingEventId) {

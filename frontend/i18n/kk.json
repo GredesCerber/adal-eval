@@ -242,5 +242,8 @@
  "error.not_a_participant": "Бұл студент іс-шараға қатыспайды",
  "error.target_name_required": "Қатысушының аты-жөнін көрсетіңіз",
  "error.in_participant_list": "Бұл адам тізімде бар: оны тізімнен бағалаңыз",
- "error.criterion_exists": "Мұндай атаумен критерий бар"
+ "error.criterion_exists": "Мұндай атаумен критерий бар",
+ "results.external": "аккаунтсыз",
+ "admin.ratingsPublic": "Кім кімді бағалағанын тек қатысушыларға емес, барлық пайдаланушыға көрсету",
+ "error.too_many_attempts": "Кіру әрекеттері тым көп, {minutes} минуттан кейін қайталаңыз"
 }

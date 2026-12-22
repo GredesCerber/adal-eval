@@ -5,11 +5,12 @@ from collections import defaultdict
 from typing import Optional
 
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from .anomalies import Stat, compute_stat, zscore
 from .config import settings
-from .models import Criterion, Evaluation, EvaluationScore
+from .models import Criterion, Evaluation, EvaluationScore, Event, EventParticipant
 
 
 def clamp_score(value: float, *, max_score: float) -> float:
@@ -32,13 +33,28 @@ def safe_cell(value):
     return value
 
 
-def get_stats_for_target(db: Session, *, target_id: int, include_inactive: bool = False) -> dict[int, Stat]:
+def visible_to(user_id: int):
+    """Condition on Evaluation: the ratings this signed-in user may read."""
+    return or_(
+        Evaluation.event_id.is_(None),
+        Evaluation.event_id.in_(select(Event.id).where(Event.ratings_public.is_(True))),
+        Evaluation.event_id.in_(select(EventParticipant.event_id).where(EventParticipant.user_id == user_id)),
+    )
+
+
+def get_stats_for_target(
+    db: Session, *, target_id: int, viewer_id: Optional[int] = None, event_id: Optional[int] = None, include_inactive: bool = False
+) -> dict[int, Stat]:
     q = (
         db.query(EvaluationScore.criterion_id, EvaluationScore.score)
         .join(Evaluation, Evaluation.id == EvaluationScore.evaluation_id)
         .join(Criterion, Criterion.id == EvaluationScore.criterion_id)
         .filter(Evaluation.target_id == target_id)
     )
+    if viewer_id is not None:  # None: the administrator, who reads everything
+        q = q.filter(visible_to(viewer_id))
+    if event_id is not None:
+        q = q.filter(Evaluation.event_id == event_id)
     if not include_inactive:
         q = q.filter(Criterion.active.is_(True))
 
