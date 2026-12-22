@@ -120,7 +120,8 @@ def scenario(actor):
     page.wait_for_load_state("networkidle")
     page.wait_for_timeout(500)
     page.select_option("#resultsOrder", "desc")
-    page.wait_for_load_state("networkidle")
+    # Wait for the sorted table itself: the highest total goes first.
+    page.locator("#resultsBody tr").first.filter(has_text="Петрова").wait_for()
     actor.pause(2.2)
     actor.click(page.locator("#resultsBody button[data-detail]").first, then=2.6)
 
