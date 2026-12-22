@@ -1,9 +1,22 @@
 from __future__ import annotations
 
 import datetime as dt
-from typing import Any, Optional
+from typing import Annotated, Any, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, StringConstraints
+
+
+def _no_nul(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("Пароль содержит недопустимый символ")
+    return value
+
+
+# Surrounding spaces are removed *before* the length checks, so "   " is not a name.
+Nickname = Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=64)]
+FullName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=2, max_length=200)]
+Group = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)]
+NewPassword = Annotated[str, Field(min_length=6, max_length=128), AfterValidator(_no_nul)]
 
 
 # ==================== Events ====================
@@ -57,21 +70,21 @@ class TokenResponse(BaseModel):
 
 
 class RegisterRequest(BaseModel):
-    full_name: str = Field(min_length=2, max_length=200)
-    group: str = Field(min_length=1, max_length=64)
-    nickname: str = Field(min_length=3, max_length=64)
-    password: str = Field(min_length=6, max_length=128)
+    full_name: FullName
+    group: Group
+    nickname: Nickname
+    password: NewPassword
 
 
 class LoginRequest(BaseModel):
-    nickname: str
+    nickname: Annotated[str, StringConstraints(strip_whitespace=True)]
     password: str
 
 
 class UserSelfUpdate(BaseModel):
-    full_name: Optional[str] = Field(default=None, min_length=2, max_length=200)
-    group: Optional[str] = Field(default=None, min_length=1, max_length=64)
-    nickname: Optional[str] = Field(default=None, min_length=3, max_length=64)
+    full_name: Optional[FullName] = None
+    group: Optional[Group] = None
+    nickname: Optional[Nickname] = None
 
 
 class UserPublic(BaseModel):
@@ -83,22 +96,26 @@ class UserPublic(BaseModel):
 
 
 class UserAdminUpdate(BaseModel):
-    nickname: Optional[str] = Field(default=None, min_length=3, max_length=64)
-    full_name: Optional[str] = Field(default=None, min_length=2, max_length=200)
-    group: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    nickname: Optional[Nickname] = None
+    full_name: Optional[FullName] = None
+    group: Optional[Group] = None
     is_active: Optional[bool] = None
 
 
 class UserAdminCreate(BaseModel):
-    nickname: str = Field(min_length=3, max_length=64)
-    full_name: str = Field(min_length=2, max_length=200)
-    group: str = Field(min_length=1, max_length=64)
-    password: str = Field(min_length=6, max_length=128)
+    nickname: Nickname
+    full_name: FullName
+    group: Group
+    password: NewPassword
+
+
+class PasswordReset(BaseModel):
+    new_password: NewPassword
 
 
 class ChangePasswordRequest(BaseModel):
     old_password: str
-    new_password: str = Field(min_length=6, max_length=128)
+    new_password: NewPassword
 
 
 class CriterionPublic(BaseModel):
@@ -114,7 +131,7 @@ class CriterionCreate(BaseModel):
     event_id: Optional[int] = None
     name: str = Field(min_length=2, max_length=120)
     description: str = Field(default="", max_length=500)
-    max_score: float = Field(default=10.0, ge=0)
+    max_score: float = Field(default=10.0, ge=0, allow_inf_nan=False)
     active: bool = True
 
 
@@ -122,7 +139,7 @@ class CriterionUpdate(BaseModel):
     event_id: Optional[int] = None
     name: Optional[str] = Field(default=None, min_length=2, max_length=120)
     description: Optional[str] = Field(default=None, max_length=500)
-    max_score: Optional[float] = Field(default=None, ge=0)
+    max_score: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
     active: Optional[bool] = None
 
 

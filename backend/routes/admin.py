@@ -3,10 +3,9 @@ from __future__ import annotations
 import io
 import csv
 import datetime as dt
-import traceback
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 
@@ -14,7 +13,7 @@ from ..audit import write_audit
 from ..config import settings
 from ..database import get_db
 from ..deps import require_admin
-from ..models import Criterion, Evaluation, EvaluationScore, User
+from ..models import Criterion, Evaluation, EvaluationScore, User, utcnow
 from ..schemas import (
     AdminEvaluationPatch,
     AdminScorePatch,
@@ -22,11 +21,12 @@ from ..schemas import (
     CriterionCreate,
     CriterionPublic,
     CriterionUpdate,
+    PasswordReset,
     UserAdminCreate,
     UserAdminUpdate,
 )
 from ..security import hash_password
-from ..services import clamp_score, get_stats_for_target
+from ..services import clamp_score, get_stats_for_target, safe_cell
 
 
 # We avoid router-level dependencies so we can both protect endpoints and
@@ -134,12 +134,18 @@ def admin_update_user(
 
 
 @router.post("/users/{user_id}/reset-password", response_model=dict)
-def admin_reset_password(user_id: int, ip: str = Depends(require_admin), db: Session = Depends(get_db), new_password: str = Query(min_length=6, max_length=128)):
+def admin_reset_password(
+    user_id: int,
+    payload: PasswordReset = Body(...),
+    ip: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    # The password travels in the body: query strings end up in access logs.
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
     before = {"nickname": u.nickname}
-    u.password_hash = hash_password(new_password)
+    u.password_hash = hash_password(payload.new_password)
     write_audit(db, actor_type="admin", actor_user_id=None, action="reset_password", entity_type="user", entity_id=u.id, before=before, after={"nickname": u.nickname}, ip=ip)
     db.add(u)
     db.commit()
@@ -165,16 +171,11 @@ def admin_list_criteria(
     event_id: Optional[int] = None,
 ):
     """Получить все критерии. Можно фильтровать по событию."""
-    try:
-        q = db.query(Criterion)
-        if event_id:
-            q = q.filter(Criterion.event_id == event_id)
-        items = q.order_by(Criterion.id.asc()).all()
-        return [CriterionPublic(id=c.id, event_id=c.event_id, name=c.name, description=c.description or "", max_score=float(c.max_score), active=bool(c.active)) for c in items]
-    except Exception as exc:
-        tb = traceback.format_exc()
-        print(f"[admin_list_criteria] ERROR:\n{tb}")
-        raise HTTPException(status_code=500, detail=f"Ошибка сервера: {str(exc)}")
+    q = db.query(Criterion)
+    if event_id:
+        q = q.filter(Criterion.event_id == event_id)
+    items = q.order_by(Criterion.id.asc()).all()
+    return [CriterionPublic(id=c.id, event_id=c.event_id, name=c.name, description=c.description or "", max_score=float(c.max_score), active=bool(c.active)) for c in items]
 
 
 @router.post("/criteria", response_model=dict)
@@ -184,50 +185,43 @@ def admin_create_criteria(
     db: Session = Depends(get_db),
 ):
     """Создать критерий (опционально привязанный к событию)."""
-    try:
-        # Проверка события если указано
-        if payload.event_id:
-            from ..models import Event
-            event = db.query(Event).filter(Event.id == payload.event_id).first()
-            if not event:
-                raise HTTPException(status_code=404, detail="Событие не найдено")
-            if not event.is_active:
-                raise HTTPException(status_code=400, detail="Нельзя добавлять критерии к неактивному событию")
-            
-            # Проверка уникальности в рамках события
-            existing = db.query(Criterion).filter(
-                Criterion.event_id == payload.event_id,
-                Criterion.name == payload.name.strip()
-            ).first()
-            if existing:
-                raise HTTPException(status_code=400, detail="Критерий с таким названием уже существует в этом событии")
-        else:
-            # Глобальный критерий - проверяем глобальную уникальность
-            existing = db.query(Criterion).filter(
-                Criterion.event_id.is_(None),
-                Criterion.name == payload.name.strip()
-            ).first()
-            if existing:
-                raise HTTPException(status_code=400, detail="Глобальный критерий с таким названием уже существует")
+    # Проверка события если указано
+    if payload.event_id:
+        from ..models import Event
+        event = db.query(Event).filter(Event.id == payload.event_id).first()
+        if not event:
+            raise HTTPException(status_code=404, detail="Событие не найдено")
+        if not event.is_active:
+            raise HTTPException(status_code=400, detail="Нельзя добавлять критерии к неактивному событию")
         
-        c = Criterion(
-            event_id=payload.event_id,
-            name=payload.name.strip(), 
-            description=(payload.description or "").strip(), 
-            max_score=float(payload.max_score), 
-            active=bool(payload.active)
-        )
-        db.add(c)
-        db.flush()
-        write_audit(db, actor_type="admin", actor_user_id=None, action="create", entity_type="criterion", entity_id=c.id, after={"event_id": c.event_id, "name": c.name, "max_score": float(c.max_score), "active": bool(c.active)}, ip=ip)
-        db.commit()
-        return {"id": c.id}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        tb = traceback.format_exc()
-        print(f"[admin_create_criteria] ERROR:\n{tb}")
-        raise HTTPException(status_code=500, detail=f"Ошибка сервера: {str(exc)}")
+        # Проверка уникальности в рамках события
+        existing = db.query(Criterion).filter(
+            Criterion.event_id == payload.event_id,
+            Criterion.name == payload.name.strip()
+        ).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="Критерий с таким названием уже существует в этом событии")
+    else:
+        # Глобальный критерий - проверяем глобальную уникальность
+        existing = db.query(Criterion).filter(
+            Criterion.event_id.is_(None),
+            Criterion.name == payload.name.strip()
+        ).first()
+        if existing:
+            raise HTTPException(status_code=400, detail="Глобальный критерий с таким названием уже существует")
+    
+    c = Criterion(
+        event_id=payload.event_id,
+        name=payload.name.strip(), 
+        description=(payload.description or "").strip(), 
+        max_score=float(payload.max_score), 
+        active=bool(payload.active)
+    )
+    db.add(c)
+    db.flush()
+    write_audit(db, actor_type="admin", actor_user_id=None, action="create", entity_type="criterion", entity_id=c.id, after={"event_id": c.event_id, "name": c.name, "max_score": float(c.max_score), "active": bool(c.active)}, ip=ip)
+    db.commit()
+    return {"id": c.id}
 
 
 @router.patch("/criteria/{criterion_id}", response_model=dict)
@@ -237,41 +231,34 @@ def admin_update_criteria(
     ip: str = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    try:
-        c = db.query(Criterion).filter(Criterion.id == criterion_id).first()
-        if not c:
-            raise HTTPException(status_code=404, detail="Критерий не найден")
+    c = db.query(Criterion).filter(Criterion.id == criterion_id).first()
+    if not c:
+        raise HTTPException(status_code=404, detail="Критерий не найден")
 
-        before = {"event_id": c.event_id, "name": c.name, "description": c.description, "max_score": float(c.max_score), "active": bool(c.active)}
+    before = {"event_id": c.event_id, "name": c.name, "description": c.description, "max_score": float(c.max_score), "active": bool(c.active)}
 
-        if payload.name is not None:
-            # Проверяем уникальность в рамках события (или глобально)
-            event_id = c.event_id
-            name_q = db.query(Criterion).filter(Criterion.name == payload.name.strip(), Criterion.id != criterion_id)
-            if event_id:
-                name_q = name_q.filter(Criterion.event_id == event_id)
-            else:
-                name_q = name_q.filter(Criterion.event_id.is_(None))
-            if name_q.first():
-                raise HTTPException(status_code=400, detail="Название критерия уже существует")
-            c.name = payload.name.strip()
-        if payload.description is not None:
-            c.description = payload.description.strip()
-        if payload.max_score is not None:
-            c.max_score = float(payload.max_score)
-        if payload.active is not None:
-            c.active = bool(payload.active)
+    if payload.name is not None:
+        # Проверяем уникальность в рамках события (или глобально)
+        event_id = c.event_id
+        name_q = db.query(Criterion).filter(Criterion.name == payload.name.strip(), Criterion.id != criterion_id)
+        if event_id:
+            name_q = name_q.filter(Criterion.event_id == event_id)
+        else:
+            name_q = name_q.filter(Criterion.event_id.is_(None))
+        if name_q.first():
+            raise HTTPException(status_code=400, detail="Название критерия уже существует")
+        c.name = payload.name.strip()
+    if payload.description is not None:
+        c.description = payload.description.strip()
+    if payload.max_score is not None:
+        c.max_score = float(payload.max_score)
+    if payload.active is not None:
+        c.active = bool(payload.active)
 
-        write_audit(db, actor_type="admin", actor_user_id=None, action="update", entity_type="criterion", entity_id=c.id, before=before, after={"name": c.name, "description": c.description, "max_score": float(c.max_score), "active": bool(c.active)}, ip=ip)
-        db.add(c)
-        db.commit()
-        return {"ok": True}
-    except HTTPException:
-        raise
-    except Exception as exc:
-        tb = traceback.format_exc()
-        print(f"[admin_update_criteria] ERROR:\n{tb}")
-        raise HTTPException(status_code=500, detail=f"Ошибка сервера: {str(exc)}")
+    write_audit(db, actor_type="admin", actor_user_id=None, action="update", entity_type="criterion", entity_id=c.id, before=before, after={"name": c.name, "description": c.description, "max_score": float(c.max_score), "active": bool(c.active)}, ip=ip)
+    db.add(c)
+    db.commit()
+    return {"ok": True}
 
 
 @router.delete("/criteria/{criterion_id}", response_model=dict)
@@ -410,9 +397,10 @@ def admin_export_evaluations_xlsx(
 
     for s in items:
         t_id = s.evaluation.target_id
-        if t_id not in stats_cache:
+        # External participants have no user id and therefore no per-person statistics.
+        if t_id is not None and t_id not in stats_cache:
             stats_cache[t_id] = get_stats_for_target(db, target_id=t_id, include_inactive=True)
-        stat = stats_cache[t_id].get(int(s.criterion_id))
+        stat = stats_cache.get(t_id, {}).get(int(s.criterion_id))
 
         mean = stat.mean if stat else None  # type: ignore
         stdev = stat.stdev if stat else None  # type: ignore
@@ -425,16 +413,16 @@ def admin_export_evaluations_xlsx(
 
         ws.append(
             [
-                s.evaluation.target.full_name,
-                s.evaluation.rater.full_name,
-                s.criterion.name,
+                safe_cell(s.evaluation.target.full_name if s.evaluation.target else s.evaluation.target_name),
+                safe_cell(s.evaluation.rater.full_name),
+                safe_cell(s.criterion.name),
                 float(s.score),
                 float(s.criterion.max_score),
                 mean,
                 delta,
                 z,
                 "yes" if is_anomaly else "no",
-                s.evaluation.comment or "",
+                safe_cell(s.evaluation.comment or ""),
                 s.evaluation.created_at,
                 s.updated_at,
             ]
@@ -444,7 +432,7 @@ def admin_export_evaluations_xlsx(
     wb.save(bio)
     bio.seek(0)
 
-    filename = f"evaluations-{dt.datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.xlsx"
+    filename = f"evaluations-{utcnow().strftime('%Y%m%d-%H%M%S')}.xlsx"
     return StreamingResponse(
         bio,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -456,6 +444,7 @@ def admin_export_evaluations_xlsx(
 def admin_export_evaluations_csv(
     ip: str = Depends(require_admin),
     db: Session = Depends(get_db),
+    event_id: Optional[int] = None,
     target_id: Optional[int] = None,
     rater_id: Optional[int] = None,
     criterion_id: Optional[int] = None,
@@ -471,6 +460,8 @@ def admin_export_evaluations_csv(
         .join(Evaluation, Evaluation.id == EvaluationScore.evaluation_id)
         .join(Criterion, Criterion.id == EvaluationScore.criterion_id)
     )
+    if event_id is not None:
+        q = q.filter(Evaluation.event_id == event_id)
     if target_id is not None:
         q = q.filter(Evaluation.target_id == target_id)
     if rater_id is not None:
@@ -501,9 +492,10 @@ def admin_export_evaluations_csv(
 
     for s in items:
         t_id = s.evaluation.target_id
-        if t_id not in stats_cache:
+        # External participants have no user id and therefore no per-person statistics.
+        if t_id is not None and t_id not in stats_cache:
             stats_cache[t_id] = get_stats_for_target(db, target_id=t_id, include_inactive=True)
-        stat = stats_cache[t_id].get(int(s.criterion_id))
+        stat = stats_cache.get(t_id, {}).get(int(s.criterion_id))
 
         mean = stat.mean if stat else None  # type: ignore
         stdev = stat.stdev if stat else None  # type: ignore
@@ -515,22 +507,22 @@ def admin_export_evaluations_csv(
             continue
 
         writer.writerow([
-            s.evaluation.target.full_name,
-            s.evaluation.rater.full_name,
-            s.criterion.name,
+            safe_cell(s.evaluation.target.full_name if s.evaluation.target else s.evaluation.target_name),
+            safe_cell(s.evaluation.rater.full_name),
+            safe_cell(s.criterion.name),
             float(s.score),
             float(s.criterion.max_score),
             mean if mean is not None else "",
             delta if delta is not None else "",
             z if z is not None else "",
             "yes" if is_anomaly else "no",
-            (s.evaluation.comment or "").replace("\n", " ").strip(),
+            safe_cell((s.evaluation.comment or "").replace("\n", " ").strip()),
             s.evaluation.created_at.isoformat() if s.evaluation.created_at else "",
             s.updated_at.isoformat() if s.updated_at else "",
         ])
 
     output.seek(0)
-    filename = f"evaluations-{dt.datetime.utcnow().strftime('%Y%m%d-%H%M%S')}.csv"
+    filename = f"evaluations-{utcnow().strftime('%Y%m%d-%H%M%S')}.csv"
     return StreamingResponse(
         iter([output.getvalue().encode("utf-8-sig")]),
         media_type="text/csv",
@@ -603,19 +595,33 @@ def admin_delete_evaluation(evaluation_id: int, ip: str = Depends(require_admin)
 
 @router.delete("/evaluations/by-rater/{rater_id}/target/{target_id}", response_model=dict)
 def admin_delete_by_rater(rater_id: int, target_id: int, ip: str = Depends(require_admin), db: Session = Depends(get_db)):
-    q = db.query(Evaluation).filter(Evaluation.rater_id == rater_id, Evaluation.target_id == target_id)
-    count = q.count()
-    q.delete(synchronize_session=False)
+    _, count = _delete_evaluations(db, Evaluation.rater_id == rater_id, Evaluation.target_id == target_id)
     write_audit(db, actor_type="admin", actor_user_id=None, action="delete_many", entity_type="evaluation", entity_id=None, before={"rater_id": rater_id, "target_id": target_id, "count": count}, after=None, ip=ip)
     db.commit()
     return {"ok": True, "deleted": count}
 
 
+def _delete_evaluations(db: Session, *conditions) -> tuple[int, int]:
+    """Bulk delete that removes the scores first (a bulk query skips the ORM cascade)."""
+    ids = db.query(Evaluation.id).filter(*conditions)
+    scores = (
+        db.query(EvaluationScore)
+        .filter(EvaluationScore.evaluation_id.in_(ids.scalar_subquery()))
+        .delete(synchronize_session=False)
+    )
+    evaluations = db.query(Evaluation).filter(*conditions).delete(synchronize_session=False)
+    return int(scores), int(evaluations)
+
+
 @router.delete("/evaluations", response_model=dict)
-def admin_delete_all_evaluations(ip: str = Depends(require_admin), db: Session = Depends(get_db)):
-    # Purge ALL evaluation data: scores first, then evaluation headers.
-    scores_deleted = db.query(EvaluationScore).delete(synchronize_session=False)
-    evals_deleted = db.query(Evaluation).delete(synchronize_session=False)
+def admin_delete_all_evaluations(
+    ip: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+    event_id: Optional[int] = None,
+):
+    """Purge evaluations of one event, or of everything when no event is given."""
+    conditions = [] if event_id is None else [Evaluation.event_id == event_id]
+    scores_deleted, evals_deleted = _delete_evaluations(db, *conditions)
     write_audit(
         db,
         actor_type="admin",
@@ -623,7 +629,7 @@ def admin_delete_all_evaluations(ip: str = Depends(require_admin), db: Session =
         action="delete_all",
         entity_type="evaluation",
         entity_id=None,
-        before={"scores_deleted": int(scores_deleted), "evaluations_deleted": int(evals_deleted)},
+        before={"event_id": event_id, "scores_deleted": scores_deleted, "evaluations_deleted": evals_deleted},
         after=None,
         ip=ip,
     )

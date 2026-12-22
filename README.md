@@ -1,151 +1,117 @@
-# Платформа оценивания студентов (FastAPI + SQLite + чистый JS)
+<p align="right"><b>English</b> | <a href="README.ru.md">Русский</a></p>
 
-## Быстрый старт (Windows)
+# Adal Eval
 
-1) Создайте и заполните `.env` на основе `.env.example`.
+[![tests](https://github.com/GredesCerber/adal-eval/actions/workflows/tests.yml/badge.svg)](https://github.com/GredesCerber/adal-eval/actions/workflows/tests.yml)
+![Python](https://img.shields.io/badge/python-3.12%2B-blue)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688)
+![License: MIT](https://img.shields.io/badge/license-MIT-green)
 
-2) Создайте виртуальное окружение и установите зависимости:
+A peer-assessment platform for students. An administrator creates events with scoring criteria; students join an event, rate each other and see a results table with averages. FastAPI, SQLite and plain JavaScript without a build step.
 
-```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-```
+**The interface and API messages are in Russian.**
 
-3) Инициализация БД и seed:
+![Demo: a student signs in, opens a classmate, enters scores for three criteria, saves them, sorts the results table and opens the details of one row](docs/demo/demo.gif)
 
-```powershell
-python scripts\init_db.py
-```
+![Results table](docs/screenshots/results.png)
 
-Seed создаёт тестовых пользователей:
-- `ivanov / password123`
-- `petrova / password123`
+## Features
 
-4) Запуск dev:
+- **Students:** sign-up and sign-in, joining and leaving events, rating participants by criteria with a comment (rating again updates the earlier score), rating a person who is not registered by name, results table with search, group filter and sorting, per-rater details, profile and password change.
+- **Administrator:** events, criteria with a maximum score, users (create, edit, disable, reset password, delete), all evaluations in a detailed view or a per-person report, spreadsheet export, bulk delete for one event.
+- **Rules enforced by the server:** only participants of an active event can rate, only participants can be rated, nobody rates themselves, scores stay within the criterion's maximum.
+- **API only (no screen):** audit log of admin actions, z-score anomaly flags, CSV/XLSX exports, correction of a single score.
 
-```powershell
-uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
-```
+| Events | Rating a participant |
+|---|---|
+| ![Events](docs/screenshots/events.png) | ![Rating](docs/screenshots/evaluate.png) |
+| **Admin: events** | **Admin: report** |
+| ![Admin events](docs/screenshots/admin-events.png) | ![Admin report](docs/screenshots/admin-report.png) |
 
-Откройте:
-- `http://127.0.0.1:8000/login.html`
-- `http://127.0.0.1:8000/admin.html`
+All people in the screenshots are fictional demo data.
 
-## Разворачивание на AlmaLinux (production, только PM2)
+## Tech stack
 
-Предпосылки:
-- Хост/порт берутся из `.env`: `APP_HOST`, `APP_PORT` (PM2 подставляет их в параметры Uvicorn).
-- Нужны `python3`, `venv`, `nodejs` и `pm2`.
+- **Backend:** Python 3.12+, FastAPI, Pydantic v2, SQLAlchemy 2, SQLite
+- **Sign-in:** bcrypt password hashes, JWT bearer tokens for students, HTTP Basic for the administrator
+- **Frontend:** static HTML, CSS and ES modules
+- **Tests:** pytest with TestClient; browser scripts are exercised in Node.js; GitHub Actions on Ubuntu and Windows
 
-### 1) Установка зависимостей
+## Quick start
 
-```bash
-sudo dnf update -y
-sudo dnf install -y git python3 python3-pip
-
-# Node.js (выберите подходящую версию из репозитория вашей AlmaLinux)
-sudo dnf install -y nodejs npm
-
-sudo npm i -g pm2
-```
-
-Проверьте:
+Requirements: Python 3.12 or newer and Git.
 
 ```bash
-python3 --version
-node --version
-pm2 --version
-```
-
-### 2) Клонирование и настройка окружения
-
-```bash
-git clone <URL_ВАШЕГО_РЕПОЗИТОРИЯ>
+git clone https://github.com/GredesCerber/adal-eval.git
 cd adal-eval
-
-python3 -m venv .venv
-source .venv/bin/activate
+python -m venv .venv
+# Windows PowerShell:  .\.venv\Scripts\Activate.ps1
+# Linux/macOS:         source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Создайте `.env`:
+Create `.env` from `.env.example` and set your own `JWT_SECRET` (a long random string), `ADMIN_LOGIN` and `ADMIN_PASSWORD`. The app does not start without them. A random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
 ```bash
-cp .env.example .env
-nano .env
+python scripts/init_db.py          # optional demo data
+python -m uvicorn backend.main:app --reload
 ```
 
-Минимально обязательные параметры в `.env`:
-- `JWT_SECRET`
-- `ADMIN_LOGIN`
-- `ADMIN_PASSWORD`
+- Students: http://127.0.0.1:8000/login.html (demo account `ivanov` / `password123`)
+- Administrator: http://127.0.0.1:8000/admin.html
+- API docs: http://127.0.0.1:8000/docs
 
-Для публичного хоста обычно ставят:
+> [!WARNING]
+> `scripts/init_db.py` creates demo accounts with a public password. Use it for local trials only, never on a server that other people can reach.
 
-```dotenv
-APP_HOST=0.0.0.0
-APP_PORT=8000
-```
+The database is `app.db` in the project root (`DATABASE_URL` changes that). Other settings are listed in `backend/config.py`.
 
-### 3) Инициализация БД (первый запуск)
+### Running under PM2
+
+`ecosystem.config.js` starts Uvicorn under [PM2](https://pm2.keymetrics.io/), taking `APP_HOST` and `APP_PORT` from `.env`; it expects the virtual environment in `.venv`. Run `pm2 start ecosystem.config.js`, then `pm2 logs adal-eval-api`. The default host is `0.0.0.0`; put the app behind a reverse proxy with HTTPS, because passwords and tokens are otherwise sent in clear text.
+
+### Upgrading an existing installation
+
+- Reinstall the dependencies (`pip install -r requirements.txt`); Python 3.12+ is what is tested.
+- Everyone has to sign in again: tokens now identify the account, not the nickname.
+- The database schema is unchanged. Earlier versions could leave orphaned score rows after "delete by rater": back up the database, run `python scripts/cleanup_orphan_scores.py` to count them, and add `--apply` to remove them.
+
+## Tests
 
 ```bash
-source .venv/bin/activate
-python scripts/init_db.py
+pip install -r requirements-dev.txt
+python -m pytest
 ```
 
-По умолчанию создаётся SQLite-файл `app.db` в корне проекта.
+The tests use a temporary database and cover sign-in and token handling, admin access, scoring and limits, event participation, admin actions and the audit log, anomaly flags, exports, the demo-data script and the browser scripts (these need Node.js and are skipped without it). CI runs them on Ubuntu and Windows with Python 3.12 and the newest Python.
 
-### 4) Запуск через PM2
+## Architecture
 
-Запуск (из корня проекта):
-
-```bash
-pm2 start ecosystem.config.js
-pm2 status
-pm2 logs adal-eval-api
+```
+frontend/            static pages; app.js (student), admin.js (administrator)
+   | fetch, JSON
+backend/routes/      auth, user (rating and results), events, admin
+   -> deps.py        who is calling: student token or admin credentials
+   -> services.py    score limits, per-person statistics, spreadsheet safety
+   -> anomalies.py   mean, standard deviation, z-score
+   -> audit.py       audit log of admin actions
+   -> models.py      SQLAlchemy tables: users, events, participants, criteria, evaluations, scores, audit log
+SQLite
 ```
 
-Сервис будет доступен по адресу:
-- `http://<SERVER_IP>:8000/login.html`
-- `http://<SERVER_IP>:8000/admin.html`
+## Known limitations
 
-### 5) Автозапуск PM2 после перезагрузки
+This is a study project, not a hardened product.
 
-```bash
-pm2 save
-pm2 startup
-```
+- **Names are not verified identities.** Registration is open, anyone can choose any full name, and the results table merges rows by full name. A namesake, or an account renamed on purpose, mixes into another person's row, and renaming also gets around the "rating by name" self-check. One person with several accounts can rate many times.
+- **Ratings are not anonymous or private.** Every signed-in user can see who gave which score and comment, in any event, and can download the results.
+- No rate limiting or lockout on sign-in (students and administrator), and failed attempts are not logged.
+- One administrator account from the environment; student tokens live in `localStorage`, admin credentials in `sessionStorage`.
+- Passwords longer than 72 bytes are cut by bcrypt.
+- An anomaly needs at least six ratings of the same criterion: with fewer, a z-score of 2 cannot be reached. Flags are not shown in the interface.
+- A person's total is the sum over criteria, so an evaluation that skips a criterion lowers the average.
+- No database migrations; SQLite only. Two simultaneous submissions can create a duplicate evaluation.
 
-Команда `pm2 startup` выведет строку с `sudo ...` — выполните её (она создаст unit для systemd).
+## License
 
-### (Опционально) Открыть порт в firewall
-
-Если включён firewalld:
-
-```bash
-sudo firewall-cmd --add-port=8000/tcp --permanent
-sudo firewall-cmd --reload
-```
-
-## Админ-доступ
-
-Админ-эндпоинты защищены Basic Auth логином/паролем из `.env`:
-- `ADMIN_LOGIN`
-- `ADMIN_PASSWORD`
-
-В админке (`/admin.html`) введите эти значения — после этого доступны CRUD пользователей/критериев, просмотр оценок, inline-edit и аудит-логи.
-
-
-## PM2 (production)
-
-```bash
-pm2 start ecosystem.config.js
-pm2 logs student-eval-api
-pm2 save
-pm2 startup
-```
-
-> PM2 требует установленный Node.js и `pm2`.
-
+[MIT](LICENSE)
