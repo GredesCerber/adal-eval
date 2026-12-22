@@ -1,4 +1,4 @@
-import { t, hasKey, locale } from '/js/i18n.js';
+import { t, hasKey, locale, dateOptions } from '/js/i18n.js';
 
 const TOKEN_KEY = 'sep.jwt';
 const THEME_KEY = 'sep.theme';
@@ -79,7 +79,7 @@ export function parseUtc(iso) {
 
 export function fmtDate(iso) {
   try {
-    return parseUtc(iso).toLocaleString(locale(), { dateStyle: 'medium', timeStyle: 'short' });
+    return parseUtc(iso).toLocaleString(locale(), dateOptions());
   } catch {
     return String(iso);
   }
