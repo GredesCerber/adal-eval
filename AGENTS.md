@@ -16,7 +16,7 @@ Peer-assessment platform for students: events, criteria, scores, results, admin 
 - `docs/demo/record_demo.py` - re-records the README GIF and screenshots.
 
 ## Conventions
-- Interface and API messages are in Russian; README exists in English and Russian with a switch at the top. Everything on GitHub is in English.
+- Interface text lives in `frontend/i18n/{en,ru,kk}.json` (no hard-coded text; `tests/test_i18n.py` checks); API errors are codes in `backend/errors.py`. README exists in English and Russian with a switch at the top. Everything on GitHub is in English.
 - Conventional Commits; branches and pull requests, no direct pushes to `main`.
 - Every bug fix gets a regression test.
 - Times are stored and sent as naive UTC.
