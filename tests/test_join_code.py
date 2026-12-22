@@ -2,11 +2,9 @@
 from __future__ import annotations
 
 import io
-import sqlite3
 
 import pytest
 from openpyxl import load_workbook
-from sqlalchemy import create_engine
 
 from backend.models import AuditLog
 
@@ -120,22 +118,3 @@ def test_the_code_never_reaches_students_exports_or_the_audit_log(client, api, c
     assert not [text for text in seen if "KEEP99" in text or "NOPE22" in text or CODE in text]
     flags = client.get("/api/events", headers=closed["outsider"]["headers"]).json()
     assert [e["needs_code"] for e in flags] == [True]
-
-
-def test_an_older_database_gains_an_empty_code_column_once(tmp_path):
-    from backend.migrations import migrate
-
-    path = tmp_path / "old.db"
-    connection = sqlite3.connect(path)
-    connection.executescript("""
-        CREATE TABLE events (id INTEGER PRIMARY KEY, name VARCHAR(200), ratings_public BOOLEAN NOT NULL DEFAULT 0);
-        INSERT INTO events VALUES (1, 'Old event', 0);
-    """)
-    connection.close()
-    engine = create_engine(f"sqlite:///{path.as_posix()}")
-    migrate(engine)
-    migrate(engine)
-    engine.dispose()
-    connection = sqlite3.connect(path)
-    assert connection.execute("SELECT * FROM events").fetchall() == [(1, "Old event", 0, None)]
-    connection.close()

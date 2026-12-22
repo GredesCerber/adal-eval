@@ -6,7 +6,7 @@ Updated: 2026-12-23.
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-PR #2 (languages, UI, results by account, sign-in limit, score visibility) and PR #3 (join codes) are merged. Branch `fix/limit-student-data-access`: names and ratings only for people who share an event, ratings stay closed on upgrade, the demo script refuses a database with data. Waits for the owner's review. Nothing was deployed.
+PR #2 (languages, UI, results by account, sign-in limit, score visibility) PR #3 (join codes) and PR #4 (names and ratings only for people who share an event) are merged. Branch `feat/codes-for-older-events`: the upgrade gives active events without a join code one. Waits for the owner's review. Nothing was deployed.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -40,12 +40,13 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - 2026-12-22: API errors are codes translated in the browser; Kazakh uses numeric date and number formats because browsers often lack Kazakh data.
 - 2026-12-22: MIT license, copyright GredesCerber.
 
-- 2026-12-22: events have an optional join code; new ones get a random one, existing ones none. Stored as plain text so the administrator can show it.
+- 2026-12-22: events have an optional join code; new ones get a random one. Stored as plain text so the administrator can show it.
+- 2026-12-23 (owner): active events without a code get a random one once, at the first start after the upgrade (`PRAGMA user_version` = 1 marks the database). Participants stay; `events.join_code_auto` marks these codes for the administrator. Sign-up stays open.
 
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
 - Back up the database first: columns are added at start, and ratings of older events become visible to participants only.
-- Give active events without a join code one in the admin panel.
+- Active events without a join code get one: tell the teachers, newcomers will ask for it (admin panel, event list).
 - Start Uvicorn with `--no-proxy-headers`; behind a proxy set `TRUSTED_PROXIES`.
 - `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list, then `--apply --ids ...` (or `--all`).
 - All users have to sign in again if the server is older than PR #1.
@@ -53,6 +54,6 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the data access pull request.
-2. Owner decides on join codes for events created before the codes and on the sign-up rules.
+1. Owner reviews the pull request with codes for older events.
+2. Re-record the admin screenshots: the event list has a new "Join code" column.
 3. A native speaker reads `frontend/i18n/kk.json`.

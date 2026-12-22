@@ -88,6 +88,11 @@ async function loadEvents() {
   }
 }
 
+function leaveText(id) {
+  const event = events.find(e => e.id === id);
+  return t(event?.needs_code ? 'events.leaveTextCode' : 'events.leaveText', { name: event?.name });
+}
+
 function renderEventsGrid() {
   const grid = qs('#eventsGrid');
   const query = (qs('#eventsSearch')?.value || '').trim().toLowerCase();
@@ -129,15 +134,14 @@ function renderEventsGrid() {
 
   grid.innerHTML = section(active, 'events.active') + section(inactive, 'events.archive');
 
-  const nameOf = (id) => events.find(e => e.id === id)?.name;
   qsa('button[data-join]', grid).forEach(btn => btn.addEventListener('click', () => {
     const event = events.find(e => e.id === +btn.dataset.join);
     if (event?.needs_code) openJoinModal(event);
     else confirmAction(
-      () => [t('events.joinTitle'), t('events.joinText', { name: nameOf(+btn.dataset.join) })], () => joinEvent(+btn.dataset.join));
+      () => [t('events.joinTitle'), t('events.joinText', { name: event?.name })], () => joinEvent(+btn.dataset.join));
   }));
   qsa('button[data-leave]', grid).forEach(btn => btn.addEventListener('click', () => confirmAction(
-    () => [t('events.leaveTitle'), t('events.leaveText', { name: nameOf(+btn.dataset.leave) })], () => leaveEvent(+btn.dataset.leave))));
+    () => [t('events.leaveTitle'), leaveText(+btn.dataset.leave)], () => leaveEvent(+btn.dataset.leave))));
 }
 
 function updateCurrentEvent() {
@@ -258,8 +262,15 @@ async function joinEvent(eventId) {
     await api(`/api/events/${eventId}/join`, { method: 'POST' });
     await afterJoining();
   } catch (e) {
-    toast(e.message, 'error');
-    if (e.code === 'join_code_required') await loadEvents(); // a code was set after the list was loaded
+    if (e.code !== 'join_code_required') {
+      toast(e.message, 'error');
+      return;
+    }
+    // A code was set after the list was loaded.
+    await loadEvents();
+    const event = events.find(x => x.id === eventId);
+    if (event?.needs_code) openJoinModal(event);
+    else toast(e.message, 'error');
   }
 }
 

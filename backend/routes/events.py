@@ -247,6 +247,7 @@ def admin_list_events(
             "is_active": e.is_active,
             "ratings_public": e.ratings_public,
             "join_code": e.join_code,
+            "join_code_from_upgrade": bool(e.join_code and e.join_code_auto),
             "participants_count": counts.get(e.id, 0),
             "created_at": e.created_at,
             "updated_at": e.updated_at,
@@ -330,6 +331,8 @@ def admin_update_event(
         event.ratings_public = payload.ratings_public
     if payload.join_code is not None:
         event.join_code = _chosen_code(payload.join_code)
+        if event.join_code != old_code:
+            event.join_code_auto = False
     
     write_audit(
         db,

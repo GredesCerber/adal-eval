@@ -7,7 +7,8 @@ from .config import settings
 
 
 connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
-engine = create_engine(settings.database_url, connect_args=connect_args)
+# Values stay out of error messages: they include join codes, names and password hashes.
+engine = create_engine(settings.database_url, connect_args=connect_args, hide_parameters=True)
 
 
 if engine.dialect.name == "sqlite":

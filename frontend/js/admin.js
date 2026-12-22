@@ -98,6 +98,14 @@ async function loadEvents() {
   }
 }
 
+function codeCell(e) {
+  if (e.join_code) {
+    const origin = e.join_code_from_upgrade ? `<br><span class="muted">${escapeHtml(t('admin.codeFromUpgradeShort'))}</span>` : '';
+    return `<span class="join-code">${escapeHtml(e.join_code)}</span>${origin}`;
+  }
+  return `<span class="muted">${e.is_active ? escapeHtml(t('admin.noCode')) : '—'}</span>`;
+}
+
 function renderEventsTable() {
   const body = qs('#eventsBody');
   
@@ -129,6 +137,7 @@ function renderEventsTable() {
       <td>${escapeHtml(e.name)}</td>
       <td class="muted">${escapeHtml((e.description || '').slice(0, 40))}</td>
       <td>${badge(e.is_active)}</td>
+      <td>${codeCell(e)}</td>
       <td class="muted">${e.participants_count ?? '—'}</td>
       <td class="muted">${fmtDate(e.created_at)}</td>
       <td>
@@ -137,7 +146,7 @@ function renderEventsTable() {
         ${iconButton('trash', 'common.delete', `data-del="${e.id}"`, 'danger')}
       </td>
     </tr>
-  `).join('') || emptyRow(7, t('events.none'));
+  `).join('') || emptyRow(8, t('events.none'));
   
   // Кнопка критериев - переход на вкладку критериев с выбранным событием
   qsa('button[data-crit]', body).forEach(btn => btn.addEventListener('click', () => {
@@ -326,12 +335,14 @@ function openEventModal(id = null) {
     qs('#eActive').checked = e?.is_active ?? true;
     qs('#ePublic').checked = e?.ratings_public ?? false;
     qs('#eCode').value = e?.join_code || '';
+    qs('#eCodeOrigin').hidden = !e?.join_code_from_upgrade;
   } else {
     qs('#eName').value = '';
     qs('#eDesc').value = '';
     qs('#eActive').checked = true;
     qs('#ePublic').checked = false;
     qs('#eCode').value = '';
+    qs('#eCodeOrigin').hidden = true;
     suggestCode();
   }
   openModal('eventModal');

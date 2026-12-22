@@ -21,6 +21,8 @@ Peer-assessment platform for students: events, criteria, scores, results, admin 
 - Every bug fix gets a regression test.
 - Students read names and ratings only of events they share: use `visible_to` and `shares_event_with` from `backend/services.py` in every new student route (`tests/test_access.py`).
 - Times are stored and sent as naive UTC.
+- Schema changes go into `backend/migrations.py`, inside its single locked transaction; work that must happen once per database is guarded by `PRAGMA user_version`.
+- Join codes never go into logs, the audit log or student answers.
 - Never commit `.env` or database files.
 
 ## Approval in this project
