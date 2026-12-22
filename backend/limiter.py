@@ -13,6 +13,7 @@ from .config import settings
 from .errors import fail
 
 MAX_ATTEMPTS = 10
+MAX_PER_ADDRESS = 100  # failures for any accounts: a class may share one address
 WINDOW_SECONDS = 15 * 60
 _MAX_KEYS = 10_000
 
@@ -26,31 +27,47 @@ def client_ip(request: Request) -> str:
     trusted = {p.strip() for p in settings.trusted_proxies.split(",") if p.strip()}
     if peer not in trusted:
         return peer
-    hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+    # A proxy may add its own header instead of extending the client's: read them all.
+    forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
+    hops = [h.strip() for h in forwarded.split(",") if h.strip()]
     return next((hop for hop in reversed(hops) if hop not in trusted), peer)
+
+
+def _keys(account: str, request: Request) -> tuple[tuple[str, str], tuple[str, str]]:
+    address = client_ip(request)
+    return (account.strip().lower()[:80], address), ("", address)
 
 
 def register_attempt(account: str, request: Request) -> None:
     """Counts an attempt before the password is checked; refuses when there were too many."""
-    key = (account.strip().lower(), client_ip(request))
     now = time.monotonic()
+    limits = zip(_keys(account, request), (MAX_ATTEMPTS, MAX_PER_ADDRESS))
     with _lock:
         if len(_attempts) >= _MAX_KEYS:
-            for stale in [k for k, times in _attempts.items() if now - times[-1] >= WINDOW_SECONDS]:
+            for stale in [k for k, times in _attempts.items() if not times or now - times[-1] >= WINDOW_SECONDS]:
                 del _attempts[stale]
-        recent = [t for t in _attempts.get(key, []) if now - t < WINDOW_SECONDS]
-        if len(recent) >= MAX_ATTEMPTS:
-            wait = int(WINDOW_SECONDS - (now - recent[0])) + 1
-            _attempts[key] = recent
-            error = fail("too_many_attempts", minutes=(wait + 59) // 60)
-            error.headers = {"Retry-After": str(wait)}
-            raise error
-        _attempts[key] = [*recent, now]
+            while len(_attempts) >= _MAX_KEYS:  # still full: forget the oldest entries
+                del _attempts[next(iter(_attempts))]
+        counted = []
+        for key, limit in limits:
+            recent = [t for t in _attempts.get(key, []) if now - t < WINDOW_SECONDS]
+            if len(recent) >= limit:
+                wait = int(WINDOW_SECONDS - (now - recent[0])) + 1
+                error = fail("too_many_attempts", minutes=(wait + 59) // 60)
+                error.headers = {"Retry-After": str(wait)}
+                raise error
+            counted.append((key, recent))
+        for key, recent in counted:
+            _attempts[key] = [*recent, now]
 
 
 def clear(account: str, request: Request) -> None:
+    """After a right password: forget the account's attempts and the one just counted for the address."""
+    own, address = _keys(account, request)
     with _lock:
-        _attempts.pop((account.strip().lower(), client_ip(request)), None)
+        _attempts.pop(own, None)
+        if _attempts.get(address):
+            _attempts[address].pop()
 
 
 def reset() -> None:

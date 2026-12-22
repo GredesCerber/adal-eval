@@ -62,3 +62,36 @@ def test_administrator_sign_in_is_limited_too(client):
     for _ in range(10):
         assert client.get("/api/admin/users", auth=(ADMIN[0], "wrong")).status_code == 401
     assert client.get("/api/admin/users", auth=ADMIN).status_code == 429
+
+
+def test_one_address_cannot_try_many_accounts(client):
+    for i in range(100):
+        assert login(client, f"nobody{i}", "wrong-password").status_code == 401
+    assert login(client, "nobody-else", "wrong-password").status_code == 429
+
+
+def test_successful_sign_ins_do_not_use_up_the_address_allowance(client, api):
+    api.register("alice")
+    for _ in range(120):
+        assert login(client, "alice", PASSWORD).status_code == 200
+
+
+def test_the_current_password_cannot_be_guessed_without_limit(client, api):
+    alice = api.register("alice")
+    change = lambda old: client.post("/api/me/password", headers=alice["headers"],
+                                     json={"old_password": old, "new_password": "another-password-1"})
+    for _ in range(10):
+        assert change("wrong-password").status_code == 400
+    assert change(PASSWORD).status_code == 429
+
+
+def test_every_forwarded_header_from_a_proxy_is_read(client, api, monkeypatch):
+    from backend.config import settings
+
+    monkeypatch.setattr(settings, "trusted_proxies", "testclient")
+    api.register("alice")
+    body = {"nickname": "alice", "password": "wrong-password"}
+    for i in range(10):
+        client.post("/api/auth/login", json=body,
+                    headers=[("X-Forwarded-For", f"198.51.100.{i}"), ("X-Forwarded-For", "203.0.113.1")])
+    assert login(client, "alice", PASSWORD, "203.0.113.1").status_code == 429

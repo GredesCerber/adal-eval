@@ -38,7 +38,10 @@ def test_only_unambiguous_names_are_linked_and_no_score_is_lost(tmp_path, client
     shutil.copy(DB_PATH, copy)
     before = targets(copy)
 
-    assert "1" in run(copy) and targets(copy) == before  # a dry run changes nothing
+    report = run(copy)
+    assert "Carol Example" in report and "@carol" in report and targets(copy) == before  # a dry run changes nothing
+    run(copy, "--apply", "--ids", "999")
+    assert targets(copy) == before
     run(copy, "--apply")
     ratings, scores = targets(copy)
     assert ratings == [(carol["id"], None), (None, "Twin Example")]
