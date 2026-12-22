@@ -1,0 +1,171 @@
+from __future__ import annotations
+
+from backend.models import EvaluationScore
+
+
+def results(client, user, **params):
+    r = client.get("/api/results", headers=user["headers"], params=params)
+    assert r.status_code == 200, r.text
+    return {row["display_name"]: row for row in r.json()}
+
+
+def test_scores_are_averaged_and_counted(client, api, room):
+    carol = api.register("carol")
+    api.join(room["event"], carol)
+    assert api.evaluate(room["alice"], room["bob"], room["event"], 6).status_code == 200
+    assert api.evaluate(carol, room["bob"], room["event"], 10).status_code == 200
+
+    row = results(client, room["alice"], event_id=room["event"]["id"])["Bob Example"]
+    assert row["criteria"] == {"Quality": 8.0, "Teamwork": 8.0}
+    assert row["overall_mean"] == 16.0
+    assert row["raters_count"] == 2
+
+
+def test_second_evaluation_updates_the_first(client, api, room):
+    first = api.evaluate(room["alice"], room["bob"], room["event"], 5).json()
+    second = api.evaluate(room["alice"], room["bob"], room["event"], 9).json()
+    assert second == {"id": first["id"], "updated": True}
+    assert len(api.evaluations()) == 1
+
+
+def test_score_limits(client, api, room):
+    assert api.evaluate(room["alice"], room["bob"], room["event"], 11).status_code == 400
+    assert api.evaluate(room["alice"], room["bob"], room["event"], -1).status_code == 422
+    assert api.evaluate(room["alice"], room["bob"], room["event"], 10).status_code == 200
+
+
+def test_cannot_rate_yourself(api, room):
+    assert api.evaluate(room["alice"], room["alice"], room["event"]).status_code == 400
+    assert api.evaluate_name(room["alice"], "  alice   EXAMPLE ", room["event"]).status_code == 400
+
+
+def test_empty_or_unknown_criteria_are_rejected(client, api, room):
+    url = f"/api/students/{room['bob']['id']}/evaluate"
+    headers = room["alice"]["headers"]
+    event_id = room["event"]["id"]
+    for scores in ([], [{"criterion_id": 9999, "score": 1}]):
+        r = client.post(url, headers=headers, json={"event_id": event_id, "scores": scores})
+        assert r.status_code == 400, scores
+    assert api.evaluations() == []
+
+
+def test_only_participants_can_rate_and_be_rated(api, room):
+    outsider = api.register("outsider")
+    assert api.evaluate(outsider, room["bob"], room["event"]).status_code == 403
+    assert api.evaluate_name(outsider, "Guest Speaker", room["event"]).status_code == 403
+    assert api.evaluate(room["alice"], outsider, room["event"]).status_code == 400
+
+
+def test_participant_cannot_be_rated_a_second_time_by_name(api, room):
+    r = api.evaluate_name(room["alice"], "bob example", room["event"])
+    assert r.status_code == 400
+
+
+def test_closed_event_cannot_be_changed_by_omitting_the_event(client, api, room):
+    assert api.evaluate(room["alice"], room["bob"], room["event"], 9).status_code == 200
+    api.admin("PATCH", f"/api/admin/events/{room['event']['id']}", json={"is_active": False})
+
+    r = client.post(
+        f"/api/students/{room['bob']['id']}/evaluate",
+        headers=room["alice"]["headers"],
+        json={"comment": "", "scores": [{"criterion_id": c, "score": 0} for c in room["event"]["criteria"]]},
+    )
+    assert r.status_code >= 400
+    assert [s["score"] for s in api.evaluations()[0]["scores"]] == [9.0, 9.0]
+
+
+def test_inactive_criteria_do_not_pull_the_total_to_zero(client, api, room):
+    carol = api.register("carol")
+    api.join(room["event"], carol)
+    quality, teamwork = room["event"]["criteria"]
+    only_teamwork = {"id": room["event"]["id"], "criteria": [teamwork]}
+    api.evaluate(room["alice"], room["bob"], room["event"], 8)
+    api.evaluate(carol, room["bob"], only_teamwork, 8)
+    api.admin("PATCH", f"/api/admin/criteria/{teamwork}", json={"active": False})
+
+    row = results(client, room["alice"], event_id=room["event"]["id"])["Bob Example"]
+    assert row["overall_mean"] == 8.0
+
+
+def test_group_and_name_search_ignore_case_for_cyrillic(client, api):
+    event = api.event()
+    rater = api.register("rater", "Анна Примерова", "ИС-31")
+    target = api.register("target", "Пётр Образцов", "ИС-31")
+    api.join(event, rater, target)
+    api.evaluate(rater, target, event)
+
+    assert results(client, rater, event_id=event["id"], group="ис-31")
+    found = client.get("/api/students", headers=rater["headers"], params={"q": "образцов"}).json()
+    assert [u["nickname"] for u in found] == ["target"]
+    found = api.admin("GET", "/api/admin/users", params={"group": "ис", "q": "пётр"}).json()
+    assert found["total"] == 1
+
+
+def test_student_history_can_be_limited_to_one_event(client, api, room):
+    second = api.event("Second event", ("Design",))
+    api.join(second, room["alice"], room["bob"])
+    api.evaluate(room["alice"], room["bob"], room["event"], 7)
+    api.evaluate(room["alice"], room["bob"], second, 3)
+
+    r = client.get(f"/api/students/{room['bob']['id']}/evaluations",
+                   headers=room["alice"]["headers"], params={"event_id": room["event"]["id"]})
+    assert [s["score"] for s in r.json()[0]["scores"]] == [7.0, 7.0]
+
+
+def test_same_criterion_name_in_two_events_keeps_both_values(client, api, room):
+    second = api.event("Second event", ("Quality",))
+    api.join(second, room["alice"], room["bob"])
+    api.evaluate(room["alice"], room["bob"], room["event"], 7)
+    api.evaluate(room["alice"], room["bob"], second, 3)
+
+    row = results(client, room["alice"])["Bob Example"]
+    assert sorted(v for k, v in row["criteria"].items() if k.startswith("Quality")) == [3.0, 7.0]
+
+
+def test_results_export(client, api, room):
+    api.evaluate(room["alice"], room["bob"], room["event"])
+    csv_r = client.get("/api/results/export/csv", headers=room["alice"]["headers"])
+    assert csv_r.status_code == 200
+    assert "Bob Example" in csv_r.content.decode("utf-8-sig")
+    xlsx_r = client.get("/api/results/export/xlsx", headers=room["alice"]["headers"])
+    assert xlsx_r.status_code == 200 and xlsx_r.content[:2] == b"PK"
+
+
+def test_anomaly_is_flagged_against_the_other_ratings(client, api):
+    event = api.event(criteria=("Quality",))
+    target = api.register("target", "Target Example")
+    api.join(event, target)
+    for index, score in enumerate([8, 8, 8, 8, 8, 8, 0]):
+        rater = api.register(f"rater{index}")
+        api.join(event, rater)
+        api.evaluate(rater, target, event, score)
+
+    row = results(client, target, event_id=event["id"])["Target Example"]
+    assert row["anomaly_count"] == 1
+    history = client.get(f"/api/students/{target['id']}/evaluations", headers=rater["headers"]).json()
+    flagged = [s for e in history for s in e["scores"] if s["is_anomaly"]]
+    assert [s["score"] for s in flagged] == [0.0]
+
+
+def test_orphan_cleanup_script(client, api, room, db):
+    api.evaluate(room["alice"], room["bob"], room["event"])
+    db.add(EvaluationScore(evaluation_id=9999, criterion_id=room["event"]["criteria"][0], score=1.0))
+    db.commit()
+
+    from scripts.cleanup_orphan_scores import cleanup
+
+    assert cleanup(apply=False) == 1
+    assert cleanup(apply=True) == 1
+    assert cleanup(apply=True) == 0
+    assert db.query(EvaluationScore).count() == 2
+
+
+def test_rating_by_name_before_joining_is_not_counted_twice(client, api, room):
+    carol = api.register("carol", "Carol Example")
+    assert api.evaluate_name(room["alice"], "Carol Example", room["event"], 4).status_code == 200
+    api.join(room["event"], carol)
+    assert api.evaluate(room["alice"], carol, room["event"], 9).status_code == 200
+
+    assert len(api.evaluations()) == 1
+    row = results(client, room["alice"], event_id=room["event"]["id"])["Carol Example"]
+    assert (row["overall_mean"], row["student_id"]) == (18.0, carol["id"])

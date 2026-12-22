@@ -328,8 +328,8 @@ async function loadStudents() {
     // Получаем участников текущего события
     const participants = await api(`/api/events/${currentEvent.id}/participants`);
     
-    // Фильтруем по поиску
-    let filtered = participants;
+    // Фильтруем по поиску (себя оценить нельзя, поэтому себя не показываем)
+    let filtered = participants.filter(p => p.user_id !== me?.id);
     if (q) {
       const ql = q.toLowerCase();
       filtered = filtered.filter(p => 
@@ -403,7 +403,7 @@ async function openStudentModal(targetId, targetName = null) {
     // Загружаем предыдущие оценки
     let evals = [];
     if (targetId) {
-      evals = await api(`/api/students/${targetId}/evaluations`);
+      evals = await api(`/api/students/${targetId}/evaluations?event_id=${currentEvent.id}`);
     }
 
     // Header
@@ -646,7 +646,6 @@ async function updateProfile() {
     }
 
     const res = await api('/api/me', { method: 'PATCH', body });
-    if (res.access_token) setToken(res.access_token);
     if (res.user) {
       me = res.user;
       qs('#meLine').textContent = `${me.full_name} · ${me.group} · @${me.nickname}`;
@@ -668,7 +667,8 @@ async function changePassword() {
   try {
     const old_password = qs('#oldPass').value;
     const new_password = qs('#newPass').value;
-    await api('/api/me/password', { method: 'POST', body: { old_password, new_password } });
+    const res = await api('/api/me/password', { method: 'POST', body: { old_password, new_password } });
+    setToken(res.access_token);
     status.textContent = 'Пароль изменён';
     toast('Пароль изменён!', 'success');
     qs('#oldPass').value = '';

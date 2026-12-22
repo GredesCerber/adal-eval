@@ -1,4 +1,4 @@
-import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, initCommon, initNavToggle, toast } from '/js/common.js';
+import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, parseUtc, initCommon, initNavToggle, toast } from '/js/common.js';
 
 initCommon();
 
@@ -11,6 +11,19 @@ function b64(user, pass) { return btoa(`${user}:${pass}`); }
 
 async function adminReq(path, opts = {}) {
   return api(path, { ...opts, auth: 'admin', basic: getBasic() });
+}
+
+// The API pages at 200-300 rows by default; the tables and reports need every row.
+const ALL_ROWS = 100000;
+
+// Stops spreadsheet programs from running user text as a formula.
+function safeCell(value) {
+  const text = String(value);
+  return typeof value === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+}
+
+function csvCell(value) {
+  return `"${safeCell(value).replace(/"/g, '""')}"`;
 }
 
 function debounce(fn, ms = 250) {
@@ -436,7 +449,7 @@ async function loadUsers() {
   try {
     const q = qs('#userQ').value.trim();
     const group = qs('#userGroup').value.replace(/\s+/g, '');
-    const params = new URLSearchParams();
+    const params = new URLSearchParams({ limit: ALL_ROWS });
     if (q) params.set('q', q);
     if (group) params.set('group', group);
     
@@ -535,7 +548,7 @@ async function resetPassword(id) {
     return;
   }
   try {
-    await adminReq(`/api/admin/users/${id}/reset-password?new_password=${encodeURIComponent(np)}`, { method: 'POST' });
+    await adminReq(`/api/admin/users/${id}/reset-password`, { method: 'POST', body: { new_password: np } });
     toast('Пароль сброшен', 'success');
   } catch (e) {
     toast(e.message, 'error');
@@ -585,8 +598,7 @@ async function loadEvals() {
   try {
     const q = qs('#evalQ').value.trim().toLowerCase();
     const groupFilter = qs('#evalGroup').value.trim().toLowerCase();
-    const params = new URLSearchParams();
-    params.set('event_id', currentEventId);
+    const params = new URLSearchParams({ event_id: currentEventId, limit: ALL_ROWS });
     
     // Загружаем параллельно
     const [evals, eventCriteria] = await Promise.all([
@@ -675,7 +687,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   const byTarget = {};
   
   evals.forEach(e => {
-    const targetId = e.target_user_id || e.target_name || 'external';
+    const targetId = e.target_user_id || `name:${e.target_name || ''}`;
     const targetName = e.target_full_name || e.target_name || 'Внешний';
     const targetGroup = e.target_group || '—';
     
@@ -775,7 +787,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
         }).join('')}
         <td class="${scoreClass}"><strong>${r.overallPercent.toFixed(1)}%</strong></td>
         <td class="muted">${r.ratersCount}</td>
-        <td><button class="btn" data-details="${r.id}" title="Подробнее">🔍</button></td>
+        <td><button class="btn" data-details="${escapeHtml(r.id)}" title="Подробнее">🔍</button></td>
       </tr>
     `;
   }).join('') || `<tr><td colspan="${eventCriteria.length + 6}" class="muted">Нет данных</td></tr>`;
@@ -825,7 +837,7 @@ async function purgeAllEvals() {
 async function exportExcel() {
   if (!requireEvent()) return;
   try {
-    const params = new URLSearchParams({ event_id: currentEventId });
+    const params = new URLSearchParams({ event_id: currentEventId, limit: ALL_ROWS });
     
     // Параллельная загрузка
     const [evals, eventCriteria] = await Promise.all([
@@ -845,7 +857,7 @@ async function exportExcel() {
       // Экспорт в режиме отчёта (агрегированные данные)
       const byTarget = {};
       evals.forEach(e => {
-        const targetId = e.target_user_id || e.target_name || 'external';
+        const targetId = e.target_user_id || `name:${e.target_name || ''}`;
         const targetName = e.target_full_name || e.target_name || 'Внешний';
         const targetGroup = e.target_group || '—';
         
@@ -881,7 +893,7 @@ async function exportExcel() {
         ];
       });
       
-      csvContent = BOM + [headers.join(';'), ...rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(';'))].join('\n');
+      csvContent = BOM + [headers.map(csvCell).join(';'), ...rows.map(r => r.map(csvCell).join(';'))].join('\n');
     } else {
       // Экспорт детально
       const headers = ['Оцениваемый', 'Группа', 'Оценщик', ...eventCriteria.map(c => c.name), 'Комментарий', 'Дата'];
@@ -895,11 +907,11 @@ async function exportExcel() {
           e.rater_full_name || '—',
           ...eventCriteria.map(c => scoreMap[c.id] !== undefined ? Math.round(scoreMap[c.id]) : ''),
           e.comment || '',
-          new Date(e.created_at).toLocaleString('ru-RU')
+          parseUtc(e.created_at).toLocaleString('ru-RU')
         ];
       });
       
-      csvContent = BOM + [headers.join(';'), ...rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(';'))].join('\n');
+      csvContent = BOM + [headers.map(csvCell).join(';'), ...rows.map(r => r.map(csvCell).join(';'))].join('\n');
     }
     
     const filename = evalsViewMode === 'report' 
