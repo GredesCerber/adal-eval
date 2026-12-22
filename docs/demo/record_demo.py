@@ -1,4 +1,4 @@
-"""Record the README demo GIF (docs/demo/demo.gif) and docs/screenshots/*.png.
+"""Record the README demo GIFs and screenshots, one set per README language.
 
 Dev-only tool, not a runtime or test dependency. In one virtual environment:
 
@@ -9,10 +9,10 @@ and with ffmpeg on PATH, from the repository root:
 
     python docs/demo/record_demo.py
 
-It creates a temporary database, fills it with scripts/init_db.py (fictional
-people), starts its own server on a free port with generated secrets, records
-and stops that server. The working database app.db is not used. The interface
-is Russian only, so both READMEs use the same GIF.
+For English and Russian it creates a temporary database with fictional people,
+starts its own server on a free port with generated secrets, records and stops
+that server. The working database app.db is not used. Output: docs/demo/demo.gif
+and demo.ru.gif, docs/screenshots/*.png and docs/screenshots/ru/*.png.
 """
 import os
 import secrets
@@ -32,6 +32,13 @@ ROOT = DEMO_DIR.parents[1]
 SHOTS_DIR = ROOT / "docs" / "screenshots"
 VIEWPORT = {"width": 1200, "height": 760}
 GIF_WIDTH = 960
+# What differs between the two recordings.
+LANGS = {
+    "en": {"locale": "en-GB", "gif": "demo.gif", "shots": "", "comment": "Great teamwork",
+           "first": "Petrova", "event": "Semester review"},
+    "ru": {"locale": "ru-RU", "gif": "demo.ru.gif", "shots": "ru", "comment": "Отличная работа в команде",
+           "first": "Петрова", "event": "Семестровая"},
+}
 # The seed script's public demo account; the field stays masked on screen.
 DEMO_USER, DEMO_PASSWORD = "ivanov", "password123"
 
@@ -93,7 +100,7 @@ class Actor:
         self.pause(then)
 
 
-def scenario(actor):
+def scenario(actor, lang):
     page = actor.page
     actor.pause(0.6)
     actor.type(page.locator("#nickname"), DEMO_USER)
@@ -108,11 +115,11 @@ def scenario(actor):
     actor.click(page.locator('#mainNav [data-tab="eval"]'), then=1.2)
     row = page.locator("#studentsBody tr").filter(has_text="petrova")
     actor.click(row.locator("button"), then=1.6)
-    for field, score in zip(page.locator("#mForm input").all(), ("9", "8", "10")):
-        actor.type(field, score)
-    actor.type(page.locator("#mComment"), "Отличная работа в команде", then=0.6)
+    page.locator("#mForm .score-row").first.wait_for()
+    for criterion, score in zip(page.locator("#mForm .score-row").all(), (9, 8, 10)):
+        actor.click(criterion.locator(f'.scale-option input[value="{score}"]'), then=0.3)
+    actor.type(page.locator("#mComment"), lang["comment"], then=0.6)
     actor.click(page.locator("#mSubmit"), then=2.2)
-    actor.click(page.locator("#mClose"), then=0.4)
 
     actor.click(page.locator('#mainNav [data-tab="results"]'), then=1.6)
     actor.move(page.locator("#resultsSort"))
@@ -121,20 +128,21 @@ def scenario(actor):
     page.wait_for_timeout(500)
     page.select_option("#resultsOrder", "desc")
     # Wait for the sorted table itself: the highest total goes first.
-    page.locator("#resultsBody tr").first.filter(has_text="Петрова").wait_for()
+    page.locator("#resultsBody tr").first.filter(has_text=lang["first"]).wait_for()
     actor.pause(2.2)
     actor.click(page.locator("#resultsBody button[data-detail]").first, then=2.6)
 
 
-def screenshots(browser, url, admin_login, admin_password):
-    SHOTS_DIR.mkdir(parents=True, exist_ok=True)
+def screenshots(browser, url, admin_login, admin_password, lang):
+    shots = SHOTS_DIR / lang["shots"]
+    shots.mkdir(parents=True, exist_ok=True)
 
     def shot(page, name):
         page.wait_for_load_state("networkidle")
         page.wait_for_timeout(4500)  # toasts and animations are gone
-        page.screenshot(path=str(SHOTS_DIR / f"{name}.png"), animations="disabled")
+        page.screenshot(path=str(shots / f"{name}.png"), animations="disabled")
 
-    page = browser.new_context(base_url=url, viewport=VIEWPORT, locale="ru-RU").new_page()
+    page = browser.new_context(base_url=url, viewport=VIEWPORT, locale=lang["locale"]).new_page()
     page.goto("/login.html")
     page.fill("#nickname", DEMO_USER)
     page.fill("#password", DEMO_PASSWORD)
@@ -151,7 +159,7 @@ def screenshots(browser, url, admin_login, admin_password):
     page.locator("#resultsBody button[data-detail]").first.wait_for()
     shot(page, "results")
 
-    page = browser.new_context(base_url=url, viewport=VIEWPORT, locale="ru-RU").new_page()
+    page = browser.new_context(base_url=url, viewport=VIEWPORT, locale=lang["locale"]).new_page()
     page.goto("/admin.html")
     page.fill("#aLogin", admin_login)
     page.fill("#aPass", admin_password)
@@ -160,7 +168,7 @@ def screenshots(browser, url, admin_login, admin_password):
     shot(page, "admin-events")
     page.click('#adminNav [data-tab="evals"]')
     page.click("#globalEventSearch")
-    page.locator("#eventDropdown .searchable-option").filter(has_text="Семестровая").click()
+    page.locator("#eventDropdown .searchable-option").filter(has_text=lang["event"]).click()
     page.click('.view-btn[data-view="report"]')
     page.locator("#evalsBody td strong").first.wait_for()
     shot(page, "admin-report")
@@ -197,9 +205,7 @@ def to_gif(frames, work_dir, target):
                     "-vf", chain, "-fps_mode", "vfr", "-loop", "0", str(target)], check=True)
 
 
-def main():
-    if not shutil.which("ffmpeg"):
-        sys.exit("ffmpeg is not on PATH.")
+def record(code, lang):
     admin_login, admin_password = "demo-admin", secrets.token_urlsafe(12)
     with tempfile.TemporaryDirectory(prefix="adal-demo-", ignore_cleanup_errors=True) as tmp:
         work_dir = Path(tmp)
@@ -207,7 +213,7 @@ def main():
                    DATABASE_URL=f"sqlite:///{(work_dir / 'demo.db').as_posix()}",
                    JWT_SECRET=secrets.token_urlsafe(32), ADMIN_LOGIN=admin_login,
                    ADMIN_PASSWORD=admin_password, CORS_ORIGINS="")
-        subprocess.run([sys.executable, "scripts/init_db.py"], cwd=ROOT, env=env,
+        subprocess.run([sys.executable, "scripts/init_db.py", "--lang", code], cwd=ROOT, env=env,
                        check=True, stdout=subprocess.DEVNULL)
         port = free_port()
         url = f"http://127.0.0.1:{port}"
@@ -218,25 +224,31 @@ def main():
         try:
             wait_for_server(server, url)
             with sync_playwright() as playwright:
-                browser = playwright.chromium.launch(args=["--lang=ru-RU"])
+                browser = playwright.chromium.launch(args=[f"--lang={lang['locale']}"])
                 # Screenshots first: the recorded scenario adds an evaluation.
-                screenshots(browser, url, admin_login, admin_password)
-                context = browser.new_context(base_url=url, viewport=VIEWPORT, locale="ru-RU")
+                screenshots(browser, url, admin_login, admin_password, lang)
+                context = browser.new_context(base_url=url, viewport=VIEWPORT, locale=lang["locale"])
                 context.add_init_script(CURSOR_JS)
                 page = context.new_page()
                 actor = Actor(page, work_dir)
                 page.goto("/login.html")
                 page.wait_for_load_state("networkidle")
-                scenario(actor)
+                scenario(actor, lang)
                 browser.close()
         finally:
             server.terminate()
             server.wait(timeout=10)
-        target = DEMO_DIR / "demo.gif"
+        target = DEMO_DIR / lang["gif"]
         to_gif(actor.frames, work_dir, target)
         seconds = sum(duration for _, duration in actor.frames)
         print(f"{target.name}: {target.stat().st_size / 1_000_000:.2f} MB, {seconds:.1f} s")
 
+
+def main():
+    if not shutil.which("ffmpeg"):
+        sys.exit("ffmpeg is not on PATH.")
+    for code, lang in LANGS.items():
+        record(code, lang)
 
 if __name__ == "__main__":
     main()

@@ -9,7 +9,7 @@
 
 A peer-assessment platform for students. An administrator creates events with scoring criteria; students join an event, rate each other and see a results table with averages. FastAPI, SQLite and plain JavaScript without a build step.
 
-**The interface and API messages are in Russian.**
+**The interface is in English, Russian and Kazakh** (switch in the header and on the sign-in page; the first visit follows the browser). API errors carry a code and an English text. A native speaker has not checked the Kazakh.
 
 ![Demo: a student signs in, opens a classmate, enters scores for three criteria, saves them, sorts the results table and opens the details of one row](docs/demo/demo.gif)
 
@@ -20,6 +20,9 @@ A peer-assessment platform for students. An administrator creates events with sc
 - **Students:** sign-up and sign-in, joining and leaving events, rating participants by criteria with a comment (rating again updates the earlier score), rating a person who is not registered by name, results table with search, group filter and sorting, per-rater details, profile and password change.
 - **Administrator:** events, criteria with a maximum score, users (create, edit, disable, reset password, delete), all evaluations in a detailed view or a per-person report, spreadsheet export, bulk delete for one event.
 - **Rules enforced by the server:** only participants of an active event can rate, only participants can be rated, nobody rates themselves, scores stay within the criterion's maximum.
+- **Privacy:** an event shows who gave which score to its participants only, unless the administrator opens it to every signed-in user.
+- **Interface:** light and dark theme, works on a phone (tables become cards), keyboard use and field-level form errors.
+- **Sign-in limit:** 10 attempts per account and address (100 per address) in 15 minutes.
 - **API only (no screen):** audit log of admin actions, z-score anomaly flags, CSV/XLSX exports, correction of a single score.
 
 | Events | Rating a participant |
@@ -53,7 +56,7 @@ pip install -r requirements.txt
 Create `.env` from `.env.example` and set your own `JWT_SECRET` (a long random string), `ADMIN_LOGIN` and `ADMIN_PASSWORD`. The app does not start without them. A random secret: `python -c "import secrets; print(secrets.token_urlsafe(48))"`.
 
 ```bash
-python scripts/init_db.py          # optional demo data
+python scripts/init_db.py          # optional demo data in Russian; add --lang en for English
 python -m uvicorn backend.main:app --reload
 ```
 
@@ -74,7 +77,13 @@ The database is `app.db` in the project root (`DATABASE_URL` changes that). Othe
 
 - Reinstall the dependencies (`pip install -r requirements.txt`); Python 3.12+ is what is tested.
 - Everyone has to sign in again: tokens now identify the account, not the nickname.
-- The database schema is unchanged. Earlier versions could leave orphaned score rows after "delete by rater": back up the database, run `python scripts/cleanup_orphan_scores.py` to count them, and add `--apply` to remove them.
+- The schema gains one column, `events.ratings_public`, added at start: events that already exist stay visible to every signed-in user, new ones are for participants. Back up the database first.
+- Results now follow accounts, not names, so a rating typed by name before the person registered shows as a separate external row. `python scripts/link_external_ratings.py` lists the unambiguous ones. Read the list first: anyone can put another person's full name on an account, also after you looked. Then `--apply --ids 3 7` links only the numbers you checked (`--apply --all` links the whole list), after a backup. No score is deleted.
+- Earlier versions could leave orphaned score rows after "delete by rater": back up the database, run `python scripts/cleanup_orphan_scores.py` to count them, and add `--apply` to remove them.
+
+### Behind a reverse proxy
+
+The sign-in limit counts by client address. Start Uvicorn with `--no-proxy-headers` (the PM2 file does) and set `TRUSTED_PROXIES` to the address of your proxy; only then is `X-Forwarded-For` believed.
 
 ## Tests
 
@@ -103,14 +112,14 @@ SQLite
 
 This is a study project, not a hardened product.
 
-- **Names are not verified identities.** Registration is open, anyone can choose any full name, and the results table merges rows by full name. A namesake, or an account renamed on purpose, mixes into another person's row, and renaming also gets around the "rating by name" self-check. One person with several accounts can rate many times.
-- **Ratings are not anonymous or private.** Every signed-in user can see who gave which score and comment, in any event, and can download the results.
-- No rate limiting or lockout on sign-in (students and administrator), and failed attempts are not logged.
+- **Names are not verified identities.** Registration is open and anyone can choose any full name. Results follow accounts, but a person with several accounts can still rate many times, and a rating typed by name is as reliable as the typing.
+- **Ratings are not anonymous.** Participants see who gave which score. Joining an active event is open to any signed-in user, so "participants only" is not a hard barrier.
+- The sign-in limit lives in memory: a restart clears it, several workers count separately, and failed attempts are not logged.
 - One administrator account from the environment; student tokens live in `localStorage`, admin credentials in `sessionStorage`.
 - Passwords longer than 72 bytes are cut by bcrypt.
 - An anomaly needs at least six ratings of the same criterion: with fewer, a z-score of 2 cannot be reached. Flags are not shown in the interface.
 - A person's total is the sum over criteria, so an evaluation that skips a criterion lowers the average.
-- No database migrations; SQLite only. Two simultaneous submissions can create a duplicate evaluation.
+- No migration tool (one additive column is applied at start); SQLite only. Two simultaneous submissions can create a duplicate evaluation.
 
 ## License
 

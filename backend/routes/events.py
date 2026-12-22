@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from ..audit import write_audit
 from ..database import get_db
+from ..errors import fail
 from ..deps import get_current_user, require_admin
 from ..models import Criterion, Event, EventParticipant, User
 from ..schemas import (
@@ -75,12 +76,13 @@ def get_event(
     """Получить событие по ID."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     return EventPublic(
         id=event.id,
         name=event.name,
         description=event.description or "",
         is_active=event.is_active,
+        ratings_public=event.ratings_public,
         created_at=event.created_at,
         updated_at=event.updated_at,
     )
@@ -95,16 +97,16 @@ def join_event(
     """Прикрепиться к событию."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     if not event.is_active:
-        raise HTTPException(status_code=400, detail="Событие неактивно")
+        raise fail("event_inactive")
     
     existing = db.query(EventParticipant).filter(
         EventParticipant.event_id == event_id,
         EventParticipant.user_id == current.id
     ).first()
     if existing:
-        raise HTTPException(status_code=400, detail="Вы уже прикреплены к этому событию")
+        raise fail("already_joined")
     
     participant = EventParticipant(event_id=event_id, user_id=current.id)
     db.add(participant)
@@ -122,14 +124,14 @@ def leave_event(
     """Открепиться от события."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     
     participant = db.query(EventParticipant).filter(
         EventParticipant.event_id == event_id,
         EventParticipant.user_id == current.id
     ).first()
     if not participant:
-        raise HTTPException(status_code=400, detail="Вы не прикреплены к этому событию")
+        raise fail("not_joined")
     
     db.delete(participant)
     db.commit()
@@ -146,7 +148,7 @@ def get_event_participants(
     """Получить список участников события."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     
     participants = db.query(EventParticipant).filter(
         EventParticipant.event_id == event_id
@@ -175,7 +177,7 @@ def get_event_criteria(
     """Получить критерии для события."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     
     q = db.query(Criterion).filter(Criterion.event_id == event_id)
     if active_only:
@@ -221,6 +223,7 @@ def admin_list_events(
             "name": e.name,
             "description": e.description or "",
             "is_active": e.is_active,
+            "ratings_public": e.ratings_public,
             "participants_count": counts.get(e.id, 0),
             "created_at": e.created_at,
             "updated_at": e.updated_at,
@@ -240,6 +243,7 @@ def admin_create_event(
         name=payload.name.strip(),
         description=(payload.description or "").strip(),
         is_active=payload.is_active,
+        ratings_public=payload.ratings_public,
     )
     db.add(event)
     db.flush()
@@ -251,7 +255,7 @@ def admin_create_event(
         action="create",
         entity_type="event",
         entity_id=event.id,
-        after={"name": event.name, "is_active": event.is_active},
+        after={"name": event.name, "is_active": event.is_active, "ratings_public": event.ratings_public},
         ip=ip,
     )
     db.commit()
@@ -269,9 +273,9 @@ def admin_update_event(
     """Админ: обновить событие."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     
-    before = {"name": event.name, "description": event.description, "is_active": event.is_active}
+    before = {"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public}
     
     if payload.name is not None:
         event.name = payload.name.strip()
@@ -279,6 +283,8 @@ def admin_update_event(
         event.description = payload.description.strip()
     if payload.is_active is not None:
         event.is_active = payload.is_active
+    if payload.ratings_public is not None:
+        event.ratings_public = payload.ratings_public
     
     write_audit(
         db,
@@ -288,7 +294,7 @@ def admin_update_event(
         entity_type="event",
         entity_id=event.id,
         before=before,
-        after={"name": event.name, "description": event.description, "is_active": event.is_active},
+        after={"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public},
         ip=ip,
     )
     db.add(event)
@@ -305,7 +311,7 @@ def admin_delete_event(
     """Админ: удалить событие."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     
     before = {"name": event.name}
     db.delete(event)
@@ -333,7 +339,7 @@ def admin_get_event_participants(
     """Админ: получить участников события."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     
     participants = db.query(EventParticipant).filter(
         EventParticipant.event_id == event_id
@@ -365,7 +371,7 @@ def admin_remove_participant(
         EventParticipant.user_id == user_id
     ).first()
     if not participant:
-        raise HTTPException(status_code=404, detail="Участник не найден")
+        raise fail("participant_not_found")
     
     db.delete(participant)
     write_audit(
@@ -393,10 +399,10 @@ def admin_create_event_criterion(
     """Админ: добавить критерий к событию."""
     event = db.query(Event).filter(Event.id == event_id).first()
     if not event:
-        raise HTTPException(status_code=404, detail="Событие не найдено")
+        raise fail("event_not_found")
     duplicate = db.query(Criterion).filter(Criterion.event_id == event_id, Criterion.name == payload.name.strip()).first()
     if duplicate:
-        raise HTTPException(status_code=400, detail="Критерий с таким названием уже существует в этом событии")
+        raise fail("criterion_exists")
 
     criterion = Criterion(
         event_id=event_id,

@@ -5,13 +5,14 @@ import csv
 import datetime as dt
 from typing import Optional
 
-from fastapi import APIRouter, Body, Depends, HTTPException
+from fastapi import APIRouter, Body, Depends
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session, joinedload
 
 from ..audit import write_audit
 from ..config import settings
 from ..database import get_db
+from ..errors import fail
 from ..deps import require_admin
 from ..models import Criterion, Evaluation, EvaluationScore, User, utcnow
 from ..schemas import (
@@ -77,7 +78,7 @@ def admin_create_user(
     db: Session = Depends(get_db),
 ):
     if db.query(User).filter(User.nickname == payload.nickname).first():
-        raise HTTPException(status_code=400, detail="Никнейм уже занят")
+        raise fail("nickname_taken")
 
     u = User(
         nickname=payload.nickname.strip(),
@@ -112,13 +113,13 @@ def admin_update_user(
 ):
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
+        raise fail("user_not_found")
 
     before = {"nickname": u.nickname, "full_name": u.full_name, "group": u.group, "is_active": u.is_active}
     if payload.nickname is not None:
         other = db.query(User).filter(User.nickname == payload.nickname, User.id != user_id).first()
         if other:
-            raise HTTPException(status_code=400, detail="Никнейм уже занят")
+            raise fail("nickname_taken")
         u.nickname = payload.nickname.strip()
     if payload.full_name is not None:
         u.full_name = payload.full_name.strip()
@@ -143,7 +144,7 @@ def admin_reset_password(
     # The password travels in the body: query strings end up in access logs.
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
+        raise fail("user_not_found")
     before = {"nickname": u.nickname}
     u.password_hash = hash_password(payload.new_password)
     write_audit(db, actor_type="admin", actor_user_id=None, action="reset_password", entity_type="user", entity_id=u.id, before=before, after={"nickname": u.nickname}, ip=ip)
@@ -156,7 +157,7 @@ def admin_reset_password(
 def admin_delete_user(user_id: int, ip: str = Depends(require_admin), db: Session = Depends(get_db)):
     u = db.query(User).filter(User.id == user_id).first()
     if not u:
-        raise HTTPException(status_code=404, detail="Пользователь не найден")
+        raise fail("user_not_found")
     before = {"nickname": u.nickname}
     db.delete(u)
     write_audit(db, actor_type="admin", actor_user_id=None, action="delete", entity_type="user", entity_id=user_id, before=before, after=None, ip=ip)
@@ -190,9 +191,9 @@ def admin_create_criteria(
         from ..models import Event
         event = db.query(Event).filter(Event.id == payload.event_id).first()
         if not event:
-            raise HTTPException(status_code=404, detail="Событие не найдено")
+            raise fail("event_not_found")
         if not event.is_active:
-            raise HTTPException(status_code=400, detail="Нельзя добавлять критерии к неактивному событию")
+            raise fail("event_inactive")
         
         # Проверка уникальности в рамках события
         existing = db.query(Criterion).filter(
@@ -200,7 +201,7 @@ def admin_create_criteria(
             Criterion.name == payload.name.strip()
         ).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Критерий с таким названием уже существует в этом событии")
+            raise fail("criterion_exists")
     else:
         # Глобальный критерий - проверяем глобальную уникальность
         existing = db.query(Criterion).filter(
@@ -208,7 +209,7 @@ def admin_create_criteria(
             Criterion.name == payload.name.strip()
         ).first()
         if existing:
-            raise HTTPException(status_code=400, detail="Глобальный критерий с таким названием уже существует")
+            raise fail("criterion_exists")
     
     c = Criterion(
         event_id=payload.event_id,
@@ -233,7 +234,7 @@ def admin_update_criteria(
 ):
     c = db.query(Criterion).filter(Criterion.id == criterion_id).first()
     if not c:
-        raise HTTPException(status_code=404, detail="Критерий не найден")
+        raise fail("criterion_not_found")
 
     before = {"event_id": c.event_id, "name": c.name, "description": c.description, "max_score": float(c.max_score), "active": bool(c.active)}
 
@@ -246,7 +247,7 @@ def admin_update_criteria(
         else:
             name_q = name_q.filter(Criterion.event_id.is_(None))
         if name_q.first():
-            raise HTTPException(status_code=400, detail="Название критерия уже существует")
+            raise fail("criterion_exists")
         c.name = payload.name.strip()
     if payload.description is not None:
         c.description = payload.description.strip()
@@ -265,7 +266,7 @@ def admin_update_criteria(
 def admin_delete_criteria(criterion_id: int, ip: str = Depends(require_admin), db: Session = Depends(get_db)):
     c = db.query(Criterion).filter(Criterion.id == criterion_id).first()
     if not c:
-        raise HTTPException(status_code=404, detail="Критерий не найден")
+        raise fail("criterion_not_found")
 
     # Hard-delete: remove all scores for this criterion first, then delete the criterion.
     # This enables replacing criteria sets cleanly.
@@ -539,7 +540,7 @@ def admin_patch_score(
 ):
     s = db.query(EvaluationScore).options(joinedload(EvaluationScore.criterion)).filter(EvaluationScore.id == score_id).first()
     if not s:
-        raise HTTPException(status_code=404, detail="Оценка не найдена")
+        raise fail("score_not_found")
 
     before = {"score": float(s.score)}
     s.score = clamp_score(float(payload.score), max_score=float(s.criterion.max_score))
@@ -553,7 +554,7 @@ def admin_patch_score(
 def admin_delete_score(score_id: int, ip: str = Depends(require_admin), db: Session = Depends(get_db)):
     s = db.query(EvaluationScore).filter(EvaluationScore.id == score_id).first()
     if not s:
-        raise HTTPException(status_code=404, detail="Оценка не найдена")
+        raise fail("score_not_found")
     before = {"evaluation_id": s.evaluation_id, "criterion_id": s.criterion_id, "score": float(s.score)}
     db.delete(s)
     write_audit(db, actor_type="admin", actor_user_id=None, action="delete", entity_type="evaluation_score", entity_id=score_id, before=before, after=None, ip=ip)
@@ -570,7 +571,7 @@ def admin_patch_evaluation(
 ):
     e = db.query(Evaluation).filter(Evaluation.id == evaluation_id).first()
     if not e:
-        raise HTTPException(status_code=404, detail="Оценивание не найдено")
+        raise fail("rating_not_found")
 
     before = {"comment": e.comment}
     if payload.comment is not None:
@@ -585,7 +586,7 @@ def admin_patch_evaluation(
 def admin_delete_evaluation(evaluation_id: int, ip: str = Depends(require_admin), db: Session = Depends(get_db)):
     e = db.query(Evaluation).filter(Evaluation.id == evaluation_id).first()
     if not e:
-        raise HTTPException(status_code=404, detail="Оценивание не найдено")
+        raise fail("rating_not_found")
     before = {"rater_id": e.rater_id, "target_id": e.target_id}
     db.delete(e)
     write_audit(db, actor_type="admin", actor_user_id=None, action="delete", entity_type="evaluation", entity_id=evaluation_id, before=before, after=None, ip=ip)
