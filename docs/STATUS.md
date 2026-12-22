@@ -42,7 +42,7 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - Check its Python version: 3.12+ is tested.
 - Back up the database first: one column is added at start.
 - Start Uvicorn with `--no-proxy-headers`; behind a proxy set `TRUSTED_PROXIES`.
-- `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list before `--apply`.
+- `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list, then `--apply --ids ...` (or `--all`).
 - All users have to sign in again if the server is older than PR #1.
 - Run `python scripts/cleanup_orphan_scores.py` (counts only; `--apply` deletes) after a backup.
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.

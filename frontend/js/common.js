@@ -94,6 +94,7 @@ const openers = new Map();
 
 export function openModal(id) {
   const el = document.getElementById(id);
+  qsa('input[id], textarea[id]', el).forEach(input => setFieldError(input, ''));
   if (!el.classList.contains('open')) openers.set(id, document.activeElement);
   el.classList.add('open');
   el.querySelector('.modal-content')?.focus();
@@ -122,6 +123,36 @@ function handleDialogKeys(e) {
       (e.shiftKey ? last : first).focus();
     }
   }
+}
+
+/* ========== Searchable select ========== */
+export function comboBox(input, dropdown) {
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-controls', dropdown.id);
+  input.setAttribute('aria-expanded', 'false');
+  dropdown.setAttribute('role', 'listbox');
+  // Safari does not focus buttons on click: keep focus in the box so the list survives until the click.
+  dropdown.addEventListener('mousedown', e => e.preventDefault());
+  if (typeof MutationObserver === 'undefined') return;
+  new MutationObserver(() => input.setAttribute('aria-expanded', String(dropdown.classList.contains('open'))))
+    .observe(dropdown, { attributes: true, attributeFilter: ['class'] });
+}
+
+/* ========== Focus after re-rendering ========== */
+// Lists are redrawn as a whole and views are hidden: without this, keyboard focus drops to the page body.
+function keepFocus() {
+  let last = null;
+  document.addEventListener('focusin', e => { last = e.target; });
+  const shown = el => el && el.isConnected && el.offsetParent !== null;
+  new MutationObserver(() => {
+    if (!last || document.activeElement !== document.body || shown(last)) return;
+    const names = { join: ['join', 'leave'], leave: ['leave', 'join'] };
+    const same = Object.entries(last.dataset).filter(([name]) => name !== 'label')
+      .flatMap(([name, value]) => (names[name] || [name]).map(n => `[data-${n}="${CSS.escape(value)}"]`));
+    const target = [...same, '.tabbtn.active'].map(selector => qsa(selector).find(shown)).find(Boolean);
+    last = null;
+    target?.focus();
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
 }
 
 /* ========== Forms ========== */
@@ -251,6 +282,7 @@ function ensureToastContainer() {
   if (!toastContainer) {
     toastContainer = document.createElement('div');
     toastContainer.className = 'toast-container';
+    toastContainer.setAttribute('role', 'status'); // present before its first message, so it is announced
     document.body.appendChild(toastContainer);
   }
   return toastContainer;
@@ -261,7 +293,7 @@ export function toast(message, type = 'info', duration = 4000) {
   
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.setAttribute('role', type === 'error' ? 'alert' : 'status');
+  if (type === 'error') el.setAttribute('role', 'alert');
   
   const icons = { success: 'check', error: 'alert', warn: 'alert', info: 'info' };
 
@@ -296,4 +328,11 @@ export function initCommon() {
   qsa('.modal [data-close]').forEach(b => b.addEventListener('click', () => closeModal(b.closest('.modal').id)));
   document.addEventListener('keydown', handleDialogKeys);
   stackTables();
+  keepFocus();
+  ensureToastContainer();
+  // Messages already on screen follow the language; server messages in a form status are dropped.
+  document.addEventListener('langchange', () => {
+    qsa('[aria-invalid="true"]').forEach(input => setFieldError(input, fieldProblem(input)));
+    qsa('.form-status').forEach(el => setStatus(el, ''));
+  });
 }

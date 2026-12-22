@@ -126,3 +126,18 @@ def test_kazakh_dates_and_numbers_do_not_depend_on_kazakh_browser_data(tmp_path)
         return [fmtDate('2030-12-22T12:00:00'), formatNumber(9, 1)];
     """)
     assert result == ["22.12.2030, 21:00", "9,0"]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js is not installed")
+def test_switching_the_language_happens_in_place(tmp_path):
+    ru = json.dumps(DICTS["ru"], ensure_ascii=False)
+    result = run_js(tmp_path, "common.js", f"""
+        const heard = [];
+        location = {{ reload: () => heard.push('reload') }};
+        CustomEvent = class {{ constructor(type) {{ this.type = type; }} }};
+        document.dispatchEvent = event => heard.push(event.type);
+        fetch = async () => ({{ ok: true, json: async () => ({ru}) }});
+        await switchLang('ru');
+        return {{ heard, lang: getLang(), text: t('common.save'), html: document.documentElement.lang }};
+    """)
+    assert result == {"heard": ["langchange"], "lang": "ru", "text": "Сохранить", "html": "ru"}

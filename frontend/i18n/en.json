@@ -245,5 +245,6 @@
  "error.criterion_exists": "A criterion with this name already exists",
  "results.external": "no account",
  "admin.ratingsPublic": "Show who rated whom to all signed-in users, not only participants",
- "error.too_many_attempts": "Too many sign-in attempts, try again in {minutes} min"
+ "error.too_many_attempts": "Too many sign-in attempts, try again in {minutes} min",
+ "eval.skip": "Not rated"
 }

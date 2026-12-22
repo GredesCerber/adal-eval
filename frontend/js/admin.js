@@ -1,4 +1,4 @@
-import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, parseUtc, icon, initCommon, initPasswordToggles, toast, validateForm, setStatus, showError } from '/js/common.js';
+import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, parseUtc, icon, comboBox, initCommon, initPasswordToggles, toast, validateForm, setStatus, showError } from '/js/common.js';
 import { initI18n, t, locale, formatNumber } from '/js/i18n.js';
 
 await initI18n();
@@ -122,6 +122,7 @@ function renderEventsTable() {
     }
   });
   
+  qs('#eventsStatus').textContent = t('admin.total', { count: filtered.length });
   body.innerHTML = filtered.map(e => `
     <tr>
       <td>${e.id}</td>
@@ -190,7 +191,7 @@ function renderEventDropdown(filter) {
   }
   
   dropdown.innerHTML = filtered.map(e => `
-    <div class="searchable-option${e.id === currentVal ? ' selected' : ''}" data-id="${e.id}">
+    <div role="option" id="event-option-${e.id}" aria-selected="${e.id === currentVal}" class="searchable-option${e.id === currentVal ? ' selected' : ''}" data-id="${e.id}">
       ${escapeHtml(e.name)}${e.is_active ? '' : `<span class="option-badge">${escapeHtml(t('admin.inactive'))}</span>`}
     </div>
   `).join('');
@@ -227,6 +228,7 @@ function initSearchableEventSelect() {
   const hidden = qs('#globalEvent');
   
   if (!input || !dropdown) return;
+  comboBox(input, dropdown);
   
   let savedValue = '';
   
@@ -241,6 +243,8 @@ function initSearchableEventSelect() {
     dropdown.classList.add('open');
   });
   
+  input.addEventListener('click', () => dropdown.classList.add('open'));
+
   // Фильтрация при вводе
   input.addEventListener('input', () => {
     renderEventDropdown(input.value);
@@ -249,6 +253,7 @@ function initSearchableEventSelect() {
   
   // При потере фокуса - восстанавливаем если ничего не выбрано
   input.addEventListener('blur', () => {
+    dropdown.classList.remove('open');
     setTimeout(() => {
       if (!input.value && savedValue && currentEventId) {
         const evt = events.find(e => e.id === currentEventId);
@@ -287,19 +292,20 @@ function initSearchableEventSelect() {
       else idx = 0;
       opts.forEach((o, i) => o.classList.toggle('highlighted', i === idx));
       opts[idx]?.scrollIntoView({ block: 'nearest' });
+      if (opts[idx]) input.setAttribute('aria-activedescendant', opts[idx].id);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       if (idx > 0) idx--;
       else idx = opts.length - 1;
       opts.forEach((o, i) => o.classList.toggle('highlighted', i === idx));
       opts[idx]?.scrollIntoView({ block: 'nearest' });
+      if (opts[idx]) input.setAttribute('aria-activedescendant', opts[idx].id);
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const toSelect = highlighted || opts[0];
       if (toSelect) selectEvent(+toSelect.dataset.id);
     } else if (e.key === 'Escape') {
       dropdown.classList.remove('open');
-      input.blur();
     }
   });
 }
@@ -822,7 +828,10 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
         // Устанавливаем фильтр по имени и переключаем в детальный режим
         qs('#evalQ').value = targetData.name;
         evalsViewMode = 'detail';
-        qsa('.view-btn[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === 'detail'));
+        qsa('.view-btn[data-view]').forEach(b => {
+          b.classList.toggle('active', b.dataset.view === 'detail');
+          b.setAttribute('aria-pressed', String(b.dataset.view === 'detail'));
+        });
         loadEvals();
       }
     });
@@ -1027,6 +1036,24 @@ function bindUi() {
   });
 }
 
+// ==================== LANGUAGE ====================
+// Redraws what the script wrote; typed values, the tab and open dialogs stay.
+async function redraw() {
+  if (qs('#adminApp').style.display === 'none') return;
+  const title = (id, editing, edit, add) => {
+    if (qs(`#${id}`).closest('.modal').classList.contains('open')) qs(`#${id}`).textContent = t(editing ? edit : add);
+  };
+  title('eTitle', editingEventId, 'admin.editEvent', 'admin.newEvent');
+  title('cTitle', editingCritId, 'admin.editCriterion', 'admin.newCriterion');
+  title('uTitle', editingUserId, 'admin.editUser', 'admin.newUser');
+  renderEventsTable();
+  updateGlobalEventSelect();
+  const tab = qs('.tabbtn.active[data-tab]')?.dataset.tab;
+  if (tab === 'criteria') await loadCriteria();
+  if (tab === 'users') await loadUsers();
+  if (tab === 'evals') await loadEvals();
+}
+
 // ==================== AUTH ====================
 function bindAuth() {
   qs('#authForm').addEventListener('submit', async (e) => {
@@ -1079,5 +1106,6 @@ function tryRestoreSession() {
 // ==================== BOOTSTRAP ====================
 bindAuth();
 bindUi();
+document.addEventListener('langchange', redraw);
 tryRestoreSession();
 

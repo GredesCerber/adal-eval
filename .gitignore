@@ -12,3 +12,5 @@ __pycache__/
 node_modules/
 .DS_Store
 .pytest_cache/
+# database copies made by scripts/link_external_ratings.py
+*.bak-*

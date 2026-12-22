@@ -198,6 +198,7 @@ td > .icon-btn { margin: 2px; }
   border: 0; background: none; color: var(--text); font: 15px var(--font); text-align: left; cursor: pointer;
 }
 .searchable-option:hover, .searchable-option.highlighted, .searchable-option:focus-visible { background: var(--primary-soft); }
+.searchable-option.highlighted, .searchable-option:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .searchable-option.selected { font-weight: 700; color: var(--primary); }
 .searchable-no-results { padding: 12px 14px; color: var(--muted); }
 .option-badge { font-size: 12px; color: var(--muted); }
@@ -261,6 +262,7 @@ td > .icon-btn { margin: 2px; }
     background: var(--panel); border-top: 1px solid var(--border);
   }
   .tabbar .tabbtn { flex: 1 1 0; min-width: 0; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px 2px; font-size: 11px; line-height: 1.2; text-align: center; }
+  html { scroll-padding-bottom: 80px; }
   .has-tabbar { padding-bottom: 76px; }
   .toast-container { bottom: 80px; }
 }
