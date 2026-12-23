@@ -118,7 +118,10 @@ def test_token_with_a_claim_of_the_wrong_type(me, claims, change, error):
     assert_refused(me, sign({**claims, **change}), error)
 
 
-@pytest.mark.parametrize("change", [{"sub": "alice"}, {"sub": "9" * 5000}, {"pv": 5}, {"pv": "\u00e9"}])
+@pytest.mark.parametrize("change", [
+    {"sub": "alice"}, {"sub": str(2**63)}, {"sub": str(-2**63 - 1)}, {"sub": "9" * 5000},
+    {"pv": 5}, {"pv": "\u00e9"}, {"pv": "\ud800"},
+])
 def test_signed_token_that_names_no_account(me, claims, change):
     r = me(sign({**claims, **change}))
     assert (r.status_code, r.json()["code"]) == (401, "bad_token")

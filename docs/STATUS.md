@@ -43,7 +43,7 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - 2026-12-22: events have an optional join code; new ones get a random one. Stored as plain text so the administrator can show it.
 - 2026-12-23 (owner): active events without a code get a random one once, at the first start after the upgrade (`PRAGMA user_version` = 1 marks the database). Participants stay; `events.join_code_auto` marks these codes for the administrator. Sign-up stays open.
 - 2026-12-23 (owner): an event without a code also gets one when it goes from the archive to active; an existing code never changes. Removing a code in the same save, or later while the event is active, leaves it open.
-- 2026-12-23: PyJWT 2.15.1 replaces python-jose 3.5.0, which has critical advisories and no fixed release. Token contents are the same and tokens issued before the change keep working (`tests/test_tokens.py` holds one made by python-jose). `exp`, `sub` and `pv` are required; `iat` is written but not checked, so a server clock set back does not sign people out. `JWT_ALG` must be `HS256`, `HS384` or `HS512`, otherwise the app does not start. `cryptography` is no longer installed: only python-jose needed it.
+- 2026-12-23: PyJWT 2.15.1 replaces python-jose 3.5.0, which has open critical security alerts and no fixed release. Token contents are the same and tokens issued before the change with `HS256` (the default), `HS384` or `HS512` keep working (`tests/test_tokens.py` holds one made by python-jose). `exp`, `sub` and `pv` are required; `iat` is written but not checked, so a server clock set back does not sign people out. Any other `JWT_ALG` stops the app at start. `cryptography` is no longer installed: only python-jose needed it.
 
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
@@ -53,7 +53,7 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list, then `--apply --ids ...` (or `--all`).
 - All users have to sign in again if the server is older than PR #1.
 - `pip install -r requirements.txt` does not remove old packages: build a new virtual environment, or run `pip uninstall python-jose ecdsa rsa pyasn1 cryptography`.
-- A `JWT_SECRET` under 32 bytes still works, but the log now shows a warning about it. Changing it signs everyone out.
+- A `JWT_SECRET` under 32 bytes (48 for `HS384`, 64 for `HS512`) still works, but the log now shows a warning about it. Changing it signs everyone out.
 - Run `python scripts/cleanup_orphan_scores.py` (counts only; `--apply` deletes) after a backup.
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
