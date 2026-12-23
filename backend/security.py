@@ -5,7 +5,7 @@ import hashlib
 import hmac
 from typing import Optional
 
-from jose import jwt
+import jwt
 from passlib.context import CryptContext
 
 from .config import settings
@@ -47,4 +47,15 @@ def create_user_token(*, user_id: int, password_hash: str) -> str:
 
 
 def decode_token(token: str) -> dict:
-    return jwt.decode(token, settings.jwt_secret, algorithms=[settings.jwt_alg])
+    """Claims of a valid token; anything else raises a ``jwt.PyJWTError``."""
+    return jwt.decode(
+        token,
+        settings.jwt_secret,
+        algorithms=[settings.jwt_alg],
+        options={
+            "require": ["exp", "sub", "pv"],
+            # PyJWT refuses an "iat" in the future. Nothing here relies on "iat", and the check
+            # would sign people out whenever the server clock is set back a little.
+            "verify_iat": False,
+        },
+    )

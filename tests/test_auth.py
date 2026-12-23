@@ -80,7 +80,7 @@ def test_token_lifetime_does_not_depend_on_the_server_timezone(monkeypatch):
         monkeypatch.setenv("TZ", "Asia/Tokyo")
         time.tzset()
     try:
-        claims = decode_token(create_access_token(subject="1", minutes=60))
+        claims = decode_token(create_access_token(subject="1", minutes=60, claims={"pv": "x"}))
         assert abs(claims["exp"] - (time.time() + 3600)) < 60
         assert abs(claims["iat"] - time.time()) < 60
     finally:
