@@ -6,7 +6,7 @@ Updated: 2026-12-23.
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes), PR #4 (names and ratings only for people who share an event) and PR #5 (codes for older active events) are merged. Branch `feat/code-on-reactivation`: an event without a join code gets one when it comes back from the archive. Waits for the owner's review. Nothing was deployed.
+PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes), PR #4 (names and ratings only for people who share an event), PR #5 (codes for older active events) and PR #6 (a code for an event that comes back from the archive) are merged. Branch `fix/pyjwt`: PyJWT replaces python-jose. Waits for the owner's review. Nothing was deployed.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -43,6 +43,7 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - 2026-12-22: events have an optional join code; new ones get a random one. Stored as plain text so the administrator can show it.
 - 2026-12-23 (owner): active events without a code get a random one once, at the first start after the upgrade (`PRAGMA user_version` = 1 marks the database). Participants stay; `events.join_code_auto` marks these codes for the administrator. Sign-up stays open.
 - 2026-12-23 (owner): an event without a code also gets one when it goes from the archive to active; an existing code never changes. Removing a code in the same save, or later while the event is active, leaves it open.
+- 2026-12-23: PyJWT 2.15.1 replaces python-jose 3.5.0, which has critical advisories and no fixed release. Token contents are the same and tokens issued before the change keep working (`tests/test_tokens.py` holds one made by python-jose). `exp`, `sub` and `pv` are required; `iat` is written but not checked, so a server clock set back does not sign people out. `JWT_ALG` must be `HS256`, `HS384` or `HS512`, otherwise the app does not start. `cryptography` is no longer installed: only python-jose needed it.
 
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
@@ -51,10 +52,12 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - Start Uvicorn with `--no-proxy-headers`; behind a proxy set `TRUSTED_PROXIES`.
 - `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list, then `--apply --ids ...` (or `--all`).
 - All users have to sign in again if the server is older than PR #1.
+- `pip install -r requirements.txt` does not remove old packages: build a new virtual environment, or run `pip uninstall python-jose ecdsa rsa pyasn1 cryptography`.
+- A `JWT_SECRET` under 32 bytes still works, but the log now shows a warning about it. Changing it signs everyone out.
 - Run `python scripts/cleanup_orphan_scores.py` (counts only; `--apply` deletes) after a backup.
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the pull request with codes for events coming back from the archive.
+1. Owner reviews the pull request that replaces python-jose with PyJWT.
 2. Re-record the admin screenshots: the event list has a new "Join code" column.
 3. A native speaker reads `frontend/i18n/kk.json`.
