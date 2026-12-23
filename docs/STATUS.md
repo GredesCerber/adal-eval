@@ -6,7 +6,7 @@ Updated: 2026-12-23.
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
 ## In progress
-PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes) and PR #4 (names and ratings only for people who share an event) are merged. Branch `feat/codes-for-older-events`: the upgrade gives active events without a join code one. Waits for the owner's review. Nothing was deployed.
+PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes), PR #4 (names and ratings only for people who share an event) and PR #5 (codes for older active events) are merged. Branch `feat/code-on-reactivation`: an event without a join code gets one when it comes back from the archive. Waits for the owner's review. Nothing was deployed.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -42,6 +42,7 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 
 - 2026-12-22: events have an optional join code; new ones get a random one. Stored as plain text so the administrator can show it.
 - 2026-12-23 (owner): active events without a code get a random one once, at the first start after the upgrade (`PRAGMA user_version` = 1 marks the database). Participants stay; `events.join_code_auto` marks these codes for the administrator. Sign-up stays open.
+- 2026-12-23 (owner): an event without a code also gets one when it goes from the archive to active; an existing code never changes. Removing a code in the same save, or later while the event is active, leaves it open.
 
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
@@ -54,6 +55,6 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the pull request with codes for older events.
+1. Owner reviews the pull request with codes for events coming back from the archive.
 2. Re-record the admin screenshots: the event list has a new "Join code" column.
 3. A native speaker reads `frontend/i18n/kk.json`.

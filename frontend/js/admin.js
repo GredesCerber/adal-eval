@@ -373,13 +373,12 @@ async function saveEvent(event) {
     if (!editingEventId && !body.join_code && !codeChosen) delete body.join_code;
     // Unchanged here: it may have changed since this page was loaded.
     if (editingEventId && body.join_code === loadedCode) delete body.join_code;
-    if (editingEventId) {
-      await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body });
-    } else {
-      await adminReq('/api/admin/events', { method: 'POST', body });
-    }
+    const saved = editingEventId
+      ? await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body })
+      : await adminReq('/api/admin/events', { method: 'POST', body });
     closeModal('eventModal');
-    toast(t('common.saved'), 'success');
+    if (saved?.join_code_created) toast(t('admin.codeCreated'), 'success', 12000);   // long enough to read
+    else toast(t('common.saved'), 'success');
     await loadEvents();
   } catch (e) {
     showError(status, e, { join_code_invalid: qs('#eCode') });

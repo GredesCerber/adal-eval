@@ -251,7 +251,7 @@
  "events.joinCodeText": "Enter the join code of \"{name}\". No code? Ask whoever runs the event.",
  "admin.newCode": "New code",
  "admin.removeCode": "Remove code",
- "admin.codeHint": "Students need this code to join. Empty: anyone with an account may join and see the participants and ratings. A new code removes nobody who already takes part.",
+ "admin.codeHint": "Students need this code to join. Empty: anyone with an account may join and see the participants and ratings. An inactive event without a code gets one when you make it active; you can remove it after that. A new code removes nobody who already takes part.",
  "field.code": "Join code",
  "field.join_code": "Join code",
  "error.join_code_required": "Enter the join code of this event",
@@ -260,5 +260,6 @@
  "events.leaveTextCode": "You will be removed from the participants of \"{name}\". To come back you will need its join code.",
  "admin.noCode": "Anyone may join",
  "admin.codeFromUpgradeShort": "added by the update",
- "admin.codeFromUpgrade": "This event had no code, so the update created one. Everyone who already takes part stays; give the code to newcomers."
+ "admin.codeFromUpgrade": "This event had no code, so the update created one. Everyone who already takes part stays; give the code to newcomers.",
+ "admin.codeCreated": "Saved. The event had no join code, so it got one: newcomers will need it. The code is in the event list."
 }

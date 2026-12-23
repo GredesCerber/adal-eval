@@ -320,6 +320,7 @@ def admin_update_event(
     before = {"name": event.name, "description": event.description, "is_active": event.is_active, "ratings_public": event.ratings_public,
               "has_join_code": event.join_code is not None}
     old_code = event.join_code
+    was_active = event.is_active
 
     if payload.name is not None:
         event.name = payload.name.strip()
@@ -333,7 +334,18 @@ def admin_update_event(
         event.join_code = _chosen_code(payload.join_code)
         if event.join_code != old_code:
             event.join_code_auto = False
-    
+
+    code_created = False
+    code_taken_away = event.join_code is None and old_code is not None
+    # Back from the archive: no event is left without a code, unless this very save took it away.
+    if event.is_active and not was_active and not code_taken_away:
+        code = new_code()
+        db.flush()
+        # Only into an empty field, as it is now: another administrator may have changed the code meanwhile.
+        code_created = db.query(Event).filter(Event.id == event_id, Event.join_code.is_(None)).update(
+            {"join_code": code, "join_code_auto": False}, synchronize_session=False) == 1
+        db.refresh(event)
+
     write_audit(
         db,
         actor_type="admin",
@@ -348,7 +360,7 @@ def admin_update_event(
     )
     db.add(event)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "join_code_created": code_created}
 
 
 @admin_router.delete("/{event_id}", response_model=dict)
