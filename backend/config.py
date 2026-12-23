@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -13,7 +15,8 @@ class Settings(BaseSettings):
     database_url: str = "sqlite:///./app.db"
 
     jwt_secret: str = Field(min_length=1)
-    jwt_alg: str = "HS256"
+    # One shared secret signs and checks tokens, so only the HMAC algorithms make sense.
+    jwt_alg: Literal["HS256", "HS384", "HS512"] = "HS256"
     jwt_expires_min: int = 1440
 
     admin_login: str = Field(min_length=1)

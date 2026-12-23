@@ -29,12 +29,14 @@ def get_current_user(
     try:
         payload = decode_token(credentials.credentials)
         user_id = int(payload["sub"])
-        fingerprint = str(payload["pv"])
+        fingerprint = str(payload["pv"]).encode()
+        if not 0 < user_id < 2**63:  # SQLite cannot take a larger id
+            raise ValueError("user id out of range")
     except Exception:
         raise fail("bad_token")
 
     user = db.get(User, user_id)
-    if user and not secrets.compare_digest(fingerprint.encode(), password_fingerprint(user.password_hash).encode()):
+    if user and not secrets.compare_digest(fingerprint, password_fingerprint(user.password_hash).encode()):
         raise fail("bad_token")
     if not user or not user.is_active:
         raise fail("user_disabled")
