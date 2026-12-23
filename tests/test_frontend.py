@@ -219,3 +219,20 @@ def test_saving_an_event_sends_the_code_only_when_it_was_changed_here(tmp_path):
         return bodies.map(body => body.join_code ?? 'left out');
     """)
     assert bodies == ["left out", "MINE22", ""]
+
+def test_the_administrator_is_told_when_saving_created_a_code(tmp_path):
+    texts = run_js(tmp_path, "admin.js", """
+        const texts = [];
+        toast = (text) => texts.push(text);
+        openModal = closeModal = () => {};
+        const save = async (answer) => {
+          adminReq = async (path, opts) => opts?.body ? answer : [];
+          events = [{ id: 7, name: 'Old', is_active: false, join_code: null }];
+          openEventModal(7);
+          await saveEvent();
+        };
+        await save({ ok: true, join_code_created: true });
+        await save({ ok: true, join_code_created: false });
+        return texts;
+    """)
+    assert "join code" in texts[0] and texts[1] == "Saved"
