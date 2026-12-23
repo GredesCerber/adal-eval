@@ -94,6 +94,22 @@ def test_two_administrators_at_once_get_one_code(api, archived, db, monkeypatch)
     assert view(api, event_id)["join_code"] == "FIRST2"
 
 
+def test_a_code_removed_by_someone_else_meanwhile_is_replaced(api, db, monkeypatch):
+    from backend.routes import events
+
+    event_id = api.event(join_code="MINE22")["id"]
+    patch(api, event_id, is_active=False)
+
+    def slow_code():
+        db.query(Event).filter_by(id=event_id).update({"join_code": None})
+        db.commit()
+        return "SECND2"
+
+    monkeypatch.setattr(events, "new_code", slow_code)
+    assert patch(api, event_id, is_active=True)["join_code_created"] is True
+    assert view(api, event_id)["join_code"] == "SECND2"
+
+
 def test_the_new_code_is_written_to_no_log(client, api, archived, db, caplog, capfd):
     event_id = archived["event"]["id"]
     with caplog.at_level(logging.DEBUG):

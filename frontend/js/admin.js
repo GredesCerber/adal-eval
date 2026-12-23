@@ -377,7 +377,8 @@ async function saveEvent(event) {
       ? await adminReq(`/api/admin/events/${editingEventId}`, { method: 'PATCH', body })
       : await adminReq('/api/admin/events', { method: 'POST', body });
     closeModal('eventModal');
-    toast(t(saved?.join_code_created ? 'admin.codeCreated' : 'common.saved'), 'success');
+    if (saved?.join_code_created) toast(t('admin.codeCreated'), 'success', 12000);   // long enough to read
+    else toast(t('common.saved'), 'success');
     await loadEvents();
   } catch (e) {
     showError(status, e, { join_code_invalid: qs('#eCode') });

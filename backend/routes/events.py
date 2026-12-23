@@ -336,11 +336,12 @@ def admin_update_event(
             event.join_code_auto = False
 
     code_created = False
-    # Back from the archive without a code. Taking a code away in the same save is a choice and stays.
-    if event.is_active and not was_active and event.join_code is None and old_code is None:
+    code_taken_away = event.join_code is None and old_code is not None
+    # Back from the archive: no event is left without a code, unless this very save took it away.
+    if event.is_active and not was_active and not code_taken_away:
         code = new_code()
         db.flush()
-        # Only into an empty field: another administrator may have switched the event on meanwhile.
+        # Only into an empty field, as it is now: another administrator may have changed the code meanwhile.
         code_created = db.query(Event).filter(Event.id == event_id, Event.join_code.is_(None)).update(
             {"join_code": code, "join_code_auto": False}, synchronize_session=False) == 1
         db.refresh(event)

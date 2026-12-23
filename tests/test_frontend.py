@@ -220,6 +220,7 @@ def test_saving_an_event_sends_the_code_only_when_it_was_changed_here(tmp_path):
     """)
     assert bodies == ["left out", "MINE22", ""]
 
+
 def test_the_administrator_is_told_when_saving_created_a_code(tmp_path):
     texts = run_js(tmp_path, "admin.js", """
         const texts = [];
