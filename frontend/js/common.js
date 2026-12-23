@@ -161,13 +161,12 @@ export function setFieldError(input, message) {
   if (!note) return;
   note.textContent = message;
   note.hidden = !message;
-  if (message) {
-    input.setAttribute('aria-invalid', 'true');
-    input.setAttribute('aria-describedby', note.id);
-  } else {
-    input.removeAttribute('aria-invalid');
-    input.removeAttribute('aria-describedby');
-  }
+  // data-hint: ids of the notes that always belong to this field.
+  const describedBy = [message ? note.id : '', input.dataset.hint || ''].filter(Boolean).join(' ');
+  if (message) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+  if (describedBy) input.setAttribute('aria-describedby', describedBy);
+  else input.removeAttribute('aria-describedby');
 }
 
 function fieldProblem(input) {

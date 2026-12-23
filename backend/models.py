@@ -43,6 +43,8 @@ class Event(Base):
     ratings_public: Mapped[bool] = mapped_column(Boolean, default=False)
     # None: any signed-in user may join. Never sent to students or written to logs.
     join_code: Mapped[Optional[str]] = mapped_column(String(16), nullable=True)
+    # The code was made by an upgrade, not chosen by the administrator.
+    join_code_auto: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)
 

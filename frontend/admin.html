@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#0f172a" />
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <title data-i18n="admin.title">Admin · Adal Eval</title>
-  <link rel="stylesheet" href="/css/style.css?v=2.0.0" />
+  <link rel="stylesheet" href="/css/style.css?v=2.1.0" />
 </head>
 <body>
   <div class="container">
@@ -81,7 +81,7 @@
         </div>
         <div class="tablewrap">
           <table class="stack">
-            <thead><tr><th>ID</th><th data-i18n="common.name">Name</th><th data-i18n="common.description">Description</th><th data-i18n="common.status">Status</th><th data-i18n="admin.participants">Participants</th><th data-i18n="admin.created">Created</th><th></th></tr></thead>
+            <thead><tr><th>ID</th><th data-i18n="common.name">Name</th><th data-i18n="common.description">Description</th><th data-i18n="common.status">Status</th><th data-i18n="events.joinCode">Join code</th><th data-i18n="admin.participants">Participants</th><th data-i18n="admin.created">Created</th><th></th></tr></thead>
             <tbody id="eventsBody"></tbody>
           </table>
         </div>
@@ -166,11 +166,12 @@
           <div class="field">
             <label for="eCode" data-i18n="events.joinCode">Join code</label>
             <div class="row">
-              <input id="eCode" class="code-input grow" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" aria-describedby="eCodeHint" />
+              <input id="eCode" class="code-input grow" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="32" data-hint="eCodeHint" aria-describedby="eCodeHint" />
               <button type="button" class="btn" id="eCodeNew" data-i18n="admin.newCode">New code</button>
               <button type="button" class="btn" id="eCodeRemove" data-i18n="admin.removeCode">Remove code</button>
             </div>
             <p class="field-error" id="eCode-error" role="alert" hidden></p>
+            <p id="eCodeOrigin" data-i18n="admin.codeFromUpgrade" hidden>This event had no code, so the update created one.</p>
             <p class="muted" id="eCodeHint" data-i18n="admin.codeHint">Students need this code to join. Empty: anyone may join. A new code removes nobody who already takes part.</p>
           </div>
           <div class="row end">
@@ -255,6 +256,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/admin.js?v=2.0.0"></script>
+  <script type="module" src="/js/admin.js?v=2.1.0"></script>
 </body>
 </html>

@@ -100,7 +100,8 @@ def test_events_an_earlier_upgrade_opened_are_closed_unless_the_administrator_op
     upgrade(path)
     assert read(path, "SELECT id, ratings_public FROM events ORDER BY id") == [(1, 0), (2, 0), (3, 1), (4, 1)]
     # Each closed event is noted in the audit log, once.
-    assert read(path, "SELECT entity_id, action FROM audit_logs WHERE actor_type = 'system' ORDER BY entity_id") == [
+    assert read(path, "SELECT entity_id, action FROM audit_logs WHERE actor_type = 'system' "
+                      "AND after_json LIKE '%ratings_public%' ORDER BY entity_id") == [
         (1, "update"), (2, "update")]
 
 

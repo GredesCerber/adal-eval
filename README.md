@@ -20,7 +20,7 @@ A peer-assessment platform for students. An administrator creates events with sc
 - **Students:** sign-up and sign-in, joining and leaving events, rating participants by criteria with a comment (rating again updates the earlier score), rating a person who is not registered by name, results table with search, group filter and sorting, per-rater details, profile and password change.
 - **Administrator:** events, criteria with a maximum score, users (create, edit, disable, reset password, delete), all evaluations in a detailed view or a per-person report, spreadsheet export, bulk delete for one event.
 - **Rules enforced by the server:** only participants of an active event can rate, only participants can be rated, nobody rates themselves, scores stay within the criterion's maximum.
-- **Join codes:** a new event gets a six-character code (no look-alike characters) that a student enters to join; the administrator can set, replace or remove it. Events created before this have none.
+- **Join codes:** a new event gets a six-character code (no look-alike characters) that a student enters to join; the administrator sees it in the event list and can set, replace or remove it. Active events from before the codes get one during the upgrade.
 - **Privacy:** the student list and participant lists show only people from the student's own events. An event shows who gave which score to its participants only, unless the administrator opens its ratings, with the names in them, to every signed-in user.
 - **Interface:** light and dark theme, works on a phone (tables become cards), keyboard use and field-level form errors.
 - **Sign-in limit:** 10 attempts per account and address (100 per address) in 15 minutes.
@@ -79,9 +79,9 @@ The database is `app.db` in the project root (`DATABASE_URL` changes that). Othe
 
 - Reinstall the dependencies (`pip install -r requirements.txt`); Python 3.12+ is what is tested.
 - Everyone has to sign in again: tokens now identify the account, not the nickname.
-- Events gain a join code (`events.join_code`), added empty at start: existing events are joined as before, events created from now on get a code unless the administrator removes it. Back up the database first.
+- Events gain a join code (`events.join_code`). The first start of this version gives one to every active event that has none, once: people who already take part stay, newcomers need the code. The administrator finds the codes in the event list, marked "added by the update", and can replace or remove them; a removed code does not come back. Reload admin pages that were open during the upgrade: saving an event from an old page can remove its new code. This includes events left open on purpose: remove the code to open them again. Back up the database first.
+- Archived events get no code. Give one before making such an event active again, or anyone with an account can join it.
 - The schema also gains `events.ratings_public`, added at start: ratings of every event, old or new, are for its participants until the administrator opens them in the event's settings. If a version from 22 December 2026 already opened your old events by itself, they are closed again at start, except those the administrator opened; the audit log notes each one. Back up the database first.
-- An older event without a join code can still be joined by anyone with an account, who then sees its participants and ratings. Give active events a code in the admin panel.
 - Ratings made outside any event (early versions allowed them) are shown only to the two people in them and to the administrator.
 - Results now follow accounts, not names, so a rating typed by name before the person registered shows as a separate external row. `python scripts/link_external_ratings.py` lists the unambiguous ones. Read the list first: anyone can put another person's full name on an account, also after you looked. Then `--apply --ids 3 7` links only the numbers you checked (`--apply --all` links the whole list), after a backup. No score is deleted.
 - Earlier versions could leave orphaned score rows after "delete by rater": back up the database, run `python scripts/cleanup_orphan_scores.py` to count them, and add `--apply` to remove them.
@@ -124,7 +124,7 @@ This is a study project, not a hardened product.
 - Passwords longer than 72 bytes are cut by bcrypt.
 - An anomaly needs at least six ratings of the same criterion: with fewer, a z-score of 2 cannot be reached. Flags are not shown in the interface.
 - A person's total is the sum over criteria, so an evaluation that skips a criterion lowers the average.
-- No migration tool (one additive column is applied at start); SQLite only. Two simultaneous submissions can create a duplicate evaluation.
+- No migration tool (additive columns are applied at start); SQLite only. Two simultaneous submissions can create a duplicate evaluation.
 
 ## License
 

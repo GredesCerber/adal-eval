@@ -217,6 +217,7 @@ def main(argv: list[str] | None = None) -> None:
         # Событие 2 - проектная работа
         event2 = _get_or_create_event(db, name=tr("Проектная работа IT"), description=tr("Оценка командных проектов по информационным технологиям"), is_active=True)
         event2.join_code = DEMO_JOIN_CODE  # to try joining by code; published in the README
+        event2.join_code_auto = False
         
         # Событие 3 - неактивное
         event3 = _get_or_create_event(db, name=tr("Хакатон 2023"), description=tr("Прошедший хакатон по разработке приложений"), is_active=False)

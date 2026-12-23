@@ -161,3 +161,61 @@ def test_losing_access_clears_the_list_and_refreshes_the_events(tmp_path):
     assert "Other Example" not in seen["list"]
     assert (seen["hint"], seen["content"]) == ("", "none")
     assert seen["status"] == "Join the event first"
+
+
+def test_the_event_list_shows_codes_and_explains_the_ones_from_an_upgrade(tmp_path):
+    html = run_js(tmp_path, "admin.js", """
+        const base = { description: '', is_active: true, participants_count: 1, created_at: '2030-01-01T00:00:00' };
+        events = [
+          { ...base, id: 1, name: 'Older', join_code: 'AUTO22', join_code_from_upgrade: true },
+          { ...base, id: 2, name: 'Newer', join_code: 'MINE22', join_code_from_upgrade: false },
+          { ...base, id: 3, name: 'Open', join_code: null, join_code_from_upgrade: false },
+        ];
+        renderEventsTable();
+        return qs('#eventsBody').innerHTML.split('</tr>').map(row => row.replace(/<[^>]*>/g, ' '));
+    """)
+    rows = {name: next(row for row in html if name in row) for name in ("Older", "Newer", "Open")}
+    assert "AUTO22" in rows["Older"] and "added by the update" in rows["Older"]
+    assert "MINE22" in rows["Newer"] and "added by the update" not in rows["Newer"]
+    assert "Anyone may join" in rows["Open"]
+
+
+def test_a_page_opened_before_the_code_appeared_asks_for_it(tmp_path):
+    seen = run_js(tmp_path, "app.js", """
+        const opened = [];
+        openModal = (id) => opened.push(id);
+        qs('#joinCode').focus = () => {};
+        api = async (path) => {
+          if (path.endsWith('/join')) throw Object.assign(new Error('Enter the join code'), { code: 'join_code_required' });
+          return [{ id: 1, name: 'Older', is_active: true, is_joined: false, needs_code: true, participants_count: 1 }];
+        };
+        await joinEvent(1);
+        return { opened, text: qs('#joinText').textContent };
+    """)
+    assert seen["opened"] == ["joinModal"]
+    assert "Older" in seen["text"]
+
+
+def test_leaving_an_event_with_a_code_warns_about_the_way_back(tmp_path):
+    texts = run_js(tmp_path, "app.js", """
+        events = [{ id: 1, name: 'Coded', needs_code: true }, { id: 2, name: 'Open', needs_code: false }];
+        return [leaveText(1), leaveText(2)];
+    """)
+    assert "join code" in texts[0] and "Coded" in texts[0]
+    assert "join code" not in texts[1] and "Open" in texts[1]
+
+
+def test_saving_an_event_sends_the_code_only_when_it_was_changed_here(tmp_path):
+    bodies = run_js(tmp_path, "admin.js", """
+        const bodies = [];
+        adminReq = async (path, opts) => { if (opts?.body) bodies.push(opts.body); return []; };
+        openModal = closeModal = () => {};
+        const older = { id: 7, name: 'Older', is_active: true, join_code: null };
+        const save = async (change) => { events = [older]; openEventModal(7); change(); await saveEvent(); };
+        await save(() => { qs('#eName').value = 'Renamed'; });
+        await save(() => { qs('#eCode').value = 'MINE22'; codeEdited(); });
+        older.join_code = 'MINE22';
+        await save(removeCode);
+        return bodies.map(body => body.join_code ?? 'left out');
+    """)
+    assert bodies == ["left out", "MINE22", ""]
