@@ -96,6 +96,8 @@ export function openModal(id) {
   const el = document.getElementById(id);
   qsa('input[id], textarea[id]', el).forEach(input => setFieldError(input, ''));
   if (!el.classList.contains('open')) openers.set(id, document.activeElement);
+  // "Saved" from the previous dialog would cover the buttons of this one.
+  toastContainer?.querySelectorAll('.toast.success').forEach(message => message.remove());
   el.classList.add('open');
   el.querySelector('.modal-content')?.focus();
 }

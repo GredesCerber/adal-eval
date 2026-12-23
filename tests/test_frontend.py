@@ -237,3 +237,18 @@ def test_the_administrator_is_told_when_saving_created_a_code(tmp_path):
         return texts;
     """)
     assert "join code" in texts[0] and texts[1] == "Saved"
+
+
+def test_opening_a_dialog_clears_finished_messages_that_would_cover_its_buttons(tmp_path):
+    left = run_js(tmp_path, "common.js", """
+        let shown = ['success', 'error'];
+        toastContainer = {
+          querySelectorAll: (selector) => shown.filter(type => selector.includes(type))
+            .map(type => ({ remove() { shown = shown.filter(other => other !== type); } })),
+        };
+        const dialog = { classList: { contains: () => false, add() {} }, querySelector: () => null, querySelectorAll: () => [] };
+        document.getElementById = () => dialog;
+        openModal('eventModal');
+        return shown;
+    """)
+    assert left == ["error"]
