@@ -597,6 +597,37 @@ def test_a_late_answer_does_not_close_the_join_dialog_of_another_event(tmp_path)
     assert closed == [0, ["joinModal"]]
 
 
+def test_a_late_answer_does_not_replace_the_event_chosen_in_the_admin_panel(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        const waiting = [];
+        adminReq = (path) => new Promise(resolve => waiting.push({ path, resolve }));
+        const answer = async (part, data) => {
+          const i = waiting.findIndex(request => request.path.includes(part));
+          waiting.splice(i, 1)[0].resolve(data);
+          for (let turn = 0; turn < 20; turn += 1) await null; // lets the page work with it
+        };
+        const criterion = (name) => [{ id: 1, name, max_score: 10, active: true }];
+        const rating = (name) => [{ id: 1, target_name: name, rater_full_name: 'R', scores: [], created_at: '2030-01-01T00:00:00' }];
+        const both = (load) => { currentEventId = 1; load(); currentEventId = 2; load(); };
+        both(loadCriteria);
+        await answer('event_id=2', criterion('Second'));
+        await answer('event_id=1', criterion('First'));
+        criteriaCache = { 1: [], 2: [] };
+        both(loadEvals);
+        await answer('event_id=2', rating('Second'));
+        await answer('event_id=1', rating('First'));
+        qs('#userQ').value = 'first';
+        loadUsers();
+        qs('#userQ').value = 'second';
+        loadUsers();
+        const user = (full_name) => ({ total: 1, items: [{ id: 1, full_name, group: 'G', nickname: 'n' }] });
+        await answer('q=second', user('Second'));
+        await answer('q=first', user('First'));
+        return ['critBody', 'evalsBody', 'usersBody'].map(id => /First/.test(qs(`#${id}`).innerHTML) ? 'First' : /Second/.test(qs(`#${id}`).innerHTML) ? 'Second' : 'none');
+    """)
+    assert seen == ["Second", "Second", "Second"]
+
+
 def test_a_score_above_a_lowered_maximum_is_not_sent_unless_it_is_changed(tmp_path):
     seen = run_js(tmp_path, "app.js", RATING_FORM + """
         const out = {};
