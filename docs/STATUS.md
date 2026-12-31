@@ -1,19 +1,25 @@
 # Status
 
-Updated: 2026-12-31.
+Updated: 2027-01-01.
 
 ## Goal
 A finished product for a reviewer: three languages, clear UI on a phone, and the three functional gaps closed.
 
-## In progress
+## Done
 PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes), PR #4 (names and ratings only for people who share an event), PR #5 (codes for older active events), PR #6 (a code for an event that comes back from the archive) and PR #7 (PyJWT replaces python-jose) are merged. Nothing was deployed.
 
 PR #13 is merged: fixes for issues #8 and #10, switched-off criteria in the admin report (#9) and most of #12.
 
-In a draft PR, waiting for the owner's review: the rest of issues #9, #11 and #12. `python -m pytest` passes; the pages were not opened in a browser.
+PR #14 is merged: the rest of issues #9, #11 and #12.
 - #11: the "Excel" button downloads an `.xlsx` that the server builds (`GET /api/admin/evaluations/export/table`): numeric cells, dates in UTC, headers in the interface language. `_report_rows` in `backend/routes/admin.py` repeats the calculation of `renderEvalsReport` in `frontend/js/admin.js`: change both together, also the order on equal averages (`tests/test_frontend.py` compares the two).
 - #12: the maximum of a criterion cannot go below a score that was already given; score rows left without a rating do not count. The question before deleting a criterion mentions its scores.
 - #9: the README explains how the two tables treat skipped criteria; the calculation is unchanged.
+
+Last round, 2027-01-01 (each fix has a regression test; the pages were not opened in a browser):
+- The rating form of a typed name opens with the earlier rating, so its comment stays and "Not rated" works (`GET /api/events/{id}/evaluations?target_name=`, readable by those who may see the event's ratings). The form of an account also opens with the reader's own rating by name when saving takes it over.
+- "Confirm" works while an earlier action is still running.
+- A late answer no longer replaces a newer choice of event, person, search or tab, on the student pages and in the admin panel; a rating is saved to the event its form was opened for.
+- An event with leftover score rows can be deleted; those rows go with it.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -69,6 +75,7 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the draft PR with the fixes above.
-2. Re-record the admin screenshots: the event list has a new "Join code" column.
-3. A native speaker reads `frontend/i18n/kk.json`.
+The project is finished: nothing is planned, only new real breakage gets fixed. Waiting for the owner:
+1. Re-record the admin screenshots: the event list has a new "Join code" column.
+2. A native speaker reads `frontend/i18n/kk.json`.
+3. Updating a running server, if there is one: see the list above.
