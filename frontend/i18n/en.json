@@ -182,7 +182,7 @@
   "other": "{count} in total"
  },
  "admin.confirmDeleteEvent": "Delete the event? Its criteria and ratings will be deleted too.",
- "admin.confirmDeleteCriterion": "Delete the criterion?",
+ "admin.confirmDeleteCriterion": "Delete the criterion? All scores given for it will be deleted too.",
  "admin.confirmDeleteUser": "Delete the user? All ratings they gave and received will be deleted too.",
  "admin.confirmDeleteRating": "Delete the rating?",
  "admin.confirmPurge": "Delete ALL ratings of this event? This cannot be undone.",
@@ -244,6 +244,7 @@
  "error.in_participant_list": "This person is on the participant list: rate them from the list",
  "error.participant_disabled": "This participant's account is disabled: they cannot be rated",
  "error.criterion_exists": "A criterion with this name already exists",
+ "error.max_below_scores": "A score of {score} was already given for this criterion: the maximum must be at least {score}",
  "results.external": "no account",
  "admin.ratingsPublic": "Show who rated whom to all signed-in users, not only participants",
  "error.too_many_attempts": "Too many attempts, try again in {minutes} min",

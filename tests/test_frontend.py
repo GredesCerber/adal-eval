@@ -325,6 +325,16 @@ def test_deleting_a_user_warns_about_the_ratings(tmp_path):
     assert len(asked) == 1 and "ratings" in asked[0]
 
 
+def test_deleting_a_criterion_warns_about_the_scores(tmp_path):
+    asked = run_js(tmp_path, "admin.js", """
+        const asked = [];
+        confirm = (text) => { asked.push(text); return false; };
+        await deleteCrit(5);
+        return asked;
+    """)
+    assert len(asked) == 1 and "scores" in asked[0]
+
+
 # Opens the rating dialog on inputs built from its real HTML; "choose" picks or types a value.
 RATING_FORM = """
     let inputs = [];

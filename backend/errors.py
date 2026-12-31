@@ -41,6 +41,7 @@ ERRORS: dict[str, tuple[int, str]] = {
     "in_participant_list": (400, "This person is on the participant list: rate them from the list"),
     "participant_disabled": (400, "This participant's account is disabled: they cannot be rated"),
     "criterion_exists": (400, "A criterion with this name already exists"),
+    "max_below_scores": (400, "A score of {score} was already given for this criterion: the maximum must be at least {score}"),
     "join_code_required": (400, "Enter the join code of this event"),
     "join_code_wrong": (400, "Wrong join code"),
     "join_code_invalid": (400, "A join code is 6 to 12 Latin letters or digits"),

@@ -499,7 +499,7 @@ async function saveCrit(event) {
     toast(t('common.saved'), 'success');
     await loadCriteria();
   } catch (e) {
-    showError(status, e, { criterion_exists: qs('#cName') });
+    showError(status, e, { criterion_exists: qs('#cName'), max_below_scores: qs('#cMax') });
   }
 }
 
