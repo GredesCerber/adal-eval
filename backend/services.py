@@ -26,6 +26,7 @@ def safe_cell(value):
     if not isinstance(value, str):
         return value
     value = ILLEGAL_CHARACTERS_RE.sub("", value)  # openpyxl refuses these
+    value = re.sub("[\ufffe\uffff]", "", value)  # a workbook cannot hold these
     # Also after a separator: a spreadsheet may split the cell there.
     value = re.sub(r"([;\t\r\n])(?=[=+\-@])", r"\1'", value)
     if value.startswith(("=", "+", "-", "@", "\t", "\r")):

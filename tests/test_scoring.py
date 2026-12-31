@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from backend.models import EvaluationScore
+from backend.models import Criterion, EvaluationScore
 
 
 def results(client, user, **params):
@@ -51,13 +51,46 @@ def test_a_criterion_set_to_not_rated_loses_its_score(client, api, room):
     assert [(s["criterion_id"], s["score"]) for s in history[0]["scores"]] == [(teamwork, 8.0)]
 
 
-def test_a_criterion_left_out_of_an_update_keeps_its_score(client, api, room):
+def test_a_criterion_left_out_of_an_update_keeps_its_score(client, api, room, db):
     quality, teamwork = room["event"]["criteria"]
     api.evaluate(room["alice"], room["bob"], room["event"], 3)
-    # Lowered below the stored score: the form shows no choice for it and sends nothing.
-    api.admin("PATCH", f"/api/admin/criteria/{quality}", json={"max_score": 2})
+    # An older version let the maximum go below a stored score: the form shows no choice for it and sends nothing.
+    db.query(Criterion).filter_by(id=quality).update({"max_score": 2})
+    db.commit()
     assert rate_with(client, room["alice"], room["bob"], room["event"], {teamwork: 8}).status_code == 200
     assert stored_scores(api) == {quality: 3.0, teamwork: 8.0}
+
+
+def test_the_maximum_does_not_go_below_a_given_score(api, room, db):
+    quality, _ = room["event"]["criteria"]
+    url = f"/api/admin/criteria/{quality}"
+    maximum = lambda: {c["id"]: c["max_score"] for c in api.admin("GET", "/api/admin/criteria").json()}[quality]
+    assert api.admin("PATCH", url, json={"max_score": 5}).status_code == 200  # nobody is rated yet
+    api.admin("PATCH", url, json={"max_score": 10})
+    api.evaluate(room["alice"], room["bob"], room["event"], 7)
+    api.evaluate(room["bob"], room["alice"], room["event"], 3)
+
+    r = api.admin("PATCH", url, json={"name": "Renamed", "max_score": 6})
+    assert (r.status_code, r.json()["code"], r.json()["params"]) == (400, "max_below_scores", {"score": 7})
+    assert maximum() == 10
+    assert api.admin("PATCH", url, json={"max_score": 7}).status_code == 200
+    assert maximum() == 7
+
+    # A maximum that an older version lowered: the other fields can still be saved, and it can be raised.
+    db.query(Criterion).filter_by(id=quality).update({"max_score": 5})
+    db.commit()
+    assert api.admin("PATCH", url, json={"name": "Quality", "max_score": 5}).status_code == 200
+    assert api.admin("PATCH", url, json={"max_score": 7}).status_code == 200
+
+
+def test_a_score_without_its_rating_does_not_hold_the_maximum(api, room, db):
+    quality, _ = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 4)
+    db.add(EvaluationScore(evaluation_id=9999, criterion_id=quality, score=9))
+    db.commit()
+    url = f"/api/admin/criteria/{quality}"
+    assert api.admin("PATCH", url, json={"max_score": 5}).status_code == 200
+    assert api.admin("PATCH", url, json={"max_score": 3}).json()["params"] == {"score": 4}
 
 
 def test_a_criterion_switched_on_again_keeps_its_score(client, api, room):

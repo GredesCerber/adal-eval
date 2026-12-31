@@ -1,5 +1,5 @@
-import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, parseUtc, icon, comboBox, initCommon, initPasswordToggles, toast, validateForm, setStatus, showError } from '/js/common.js';
-import { initI18n, t, locale, formatNumber } from '/js/i18n.js';
+import { api, qs, qsa, openModal, closeModal, escapeHtml, fmtDate, icon, comboBox, initCommon, initPasswordToggles, toast, validateForm, setStatus, showError } from '/js/common.js';
+import { initI18n, t, getLang, locale, formatNumber } from '/js/i18n.js';
 
 await initI18n();
 initCommon();
@@ -19,16 +19,6 @@ async function adminReq(path, opts = {}) {
 
 // The API pages at 200-300 rows by default; the tables and reports need every row.
 const ALL_ROWS = 100000;
-
-// Stops spreadsheet programs from running user text as a formula.
-function safeCell(value) {
-  const text = String(value);
-  return typeof value === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-}
-
-function csvCell(value) {
-  return `"${safeCell(value).replace(/"/g, '""')}"`;
-}
 
 function debounce(fn, ms = 250) {
   let t;
@@ -509,7 +499,7 @@ async function saveCrit(event) {
     toast(t('common.saved'), 'success');
     await loadCriteria();
   } catch (e) {
-    showError(status, e, { criterion_exists: qs('#cName') });
+    showError(status, e, { criterion_exists: qs('#cName'), max_below_scores: qs('#cMax') });
   }
 }
 
@@ -932,92 +922,11 @@ async function purgeAllEvals() {
 async function exportExcel() {
   if (!requireEvent()) return;
   try {
-    const params = new URLSearchParams({ event_id: currentEventId, limit: ALL_ROWS });
-    
-    // Параллельная загрузка
-    const [evals, eventCriteria] = await Promise.all([
-      adminReq(`/api/admin/evaluations?${params.toString()}`),
-      getCachedCriteria(currentEventId)
-    ]);
-    
-    if (!evals.length) {
-      toast(t('admin.nothingToExport'), 'error');
-      return;
-    }
-    
-    let csvContent;
-    const BOM = '\uFEFF';
-    
-    if (evalsViewMode === 'report') {
-      // Экспорт в режиме отчёта (агрегированные данные)
-      const byTarget = {};
-      evals.forEach(e => {
-        const targetId = targetKey(e);
-        const targetName = e.target_full_name || e.target_name || t('admin.external');
-        const targetGroup = e.target_group || '—';
-        
-        if (!byTarget[targetId]) {
-          byTarget[targetId] = { name: targetName, group: targetGroup, scores: {}, raters: new Set() };
-        }
-        byTarget[targetId].raters.add(e.rater_user_id || e.id);
-        (e.scores || []).forEach(s => {
-          if (!byTarget[targetId].scores[s.criterion_id]) byTarget[targetId].scores[s.criterion_id] = [];
-          byTarget[targetId].scores[s.criterion_id].push(s.score);
-        });
-      });
-      
-      const headers = ['#', t('common.participant'), t('common.group'), ...eventCriteria.map(c => c.name), t('admin.averagePercent'), t('results.raters')];
-      const rows = Object.values(byTarget).map((data, idx) => {
-        const avgScores = {};
-        let totalSum = 0, maxPossible = 0;
-        eventCriteria.forEach(c => {
-          const scores = data.scores[c.id] || [];
-          if (scores.length) {
-            const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
-            avgScores[c.id] = avg;
-            if (!c.active) return;
-            totalSum += avg;
-            maxPossible += c.max_score;
-          }
-        });
-        const overallPercent = maxPossible > 0 ? (totalSum / maxPossible) * 100 : null;
-        
-        return [
-          idx + 1, data.name, data.group,
-          ...eventCriteria.map(c => avgScores[c.id] !== undefined ? avgScores[c.id].toFixed(1) : ''),
-          overallPercent === null ? '' : overallPercent.toFixed(1) + '%', data.raters.size
-        ];
-      });
-      
-      csvContent = BOM + [headers.map(csvCell).join(';'), ...rows.map(r => r.map(csvCell).join(';'))].join('\n');
-    } else {
-      // Экспорт детально
-      const headers = [t('common.participant'), t('common.group'), t('common.rater'), ...eventCriteria.map(c => c.name), t('common.comment'), t('common.date')];
-      const rows = evals.map(e => {
-        const scoreMap = {};
-        (e.scores || []).forEach(s => { scoreMap[s.criterion_id] = s.score; });
-        
-        return [
-          e.target_full_name || e.target_name || '—',
-          e.target_group || '—',
-          e.rater_full_name || '—',
-          ...eventCriteria.map(c => scoreMap[c.id] !== undefined ? Math.round(scoreMap[c.id]) : ''),
-          e.comment || '',
-          parseUtc(e.created_at).toLocaleString(locale())
-        ];
-      });
-      
-      csvContent = BOM + [headers.map(csvCell).join(';'), ...rows.map(r => r.map(csvCell).join(';'))].join('\n');
-    }
-    
-    const filename = evalsViewMode === 'report' 
-      ? `report_event_${currentEventId}.xls`
-      : `ratings_event_${currentEventId}.xls`;
-    
-    const blob = new Blob([csvContent], { type: 'application/vnd.ms-excel;charset=utf-8' });
+    const params = new URLSearchParams({ event_id: currentEventId, view: evalsViewMode, lang: getLang() });
+    const workbook = await adminReq(`/api/admin/evaluations/export/table?${params.toString()}`);
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = filename;
+    a.href = URL.createObjectURL(workbook);
+    a.download = `${evalsViewMode === 'report' ? 'report' : 'ratings'}_event_${currentEventId}.xlsx`;
     document.body.appendChild(a);
     a.click();
     a.remove();

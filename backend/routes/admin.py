@@ -3,10 +3,15 @@ from __future__ import annotations
 import io
 import csv
 import datetime as dt
-from typing import Optional
+import json
+from functools import reduce
+from operator import add
+from pathlib import Path
+from typing import Literal, Optional
 
 from fastapi import APIRouter, Body, Depends
 from fastapi.responses import StreamingResponse
+from sqlalchemy import func
 from sqlalchemy.orm import Session, joinedload
 
 from ..audit import write_audit
@@ -14,7 +19,7 @@ from ..config import settings
 from ..database import get_db
 from ..errors import fail
 from ..deps import require_admin
-from ..models import Criterion, Evaluation, EvaluationScore, User, normalize_full_name, utcnow
+from ..models import Criterion, Evaluation, EvaluationScore, Event, User, normalize_full_name, utcnow
 from ..schemas import (
     AdminEvaluationPatch,
     AdminScorePatch,
@@ -33,6 +38,19 @@ from ..services import clamp_score, get_stats_for_target, safe_cell
 # We avoid router-level dependencies so we can both protect endpoints and
 # reuse the returned admin IP without calling `require_admin` twice.
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+I18N_DIR = Path(__file__).resolve().parents[2] / "frontend" / "i18n"
+
+
+def _xlsx_response(workbook, filename: str) -> StreamingResponse:
+    bio = io.BytesIO()
+    workbook.save(bio)
+    bio.seek(0)
+    return StreamingResponse(
+        bio,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={filename}"},
+    )
 
 
 @router.get("/users", response_model=dict)
@@ -252,6 +270,15 @@ def admin_update_criteria(
     if payload.description is not None:
         c.description = payload.description.strip()
     if payload.max_score is not None:
+        if payload.max_score < c.max_score:
+            highest = (
+                db.query(func.max(EvaluationScore.score))
+                .join(Evaluation, Evaluation.id == EvaluationScore.evaluation_id)  # skips scores left without a rating
+                .filter(EvaluationScore.criterion_id == criterion_id)
+                .scalar()
+            )
+            if highest is not None and payload.max_score < highest:
+                raise fail("max_below_scores", score=int(highest) if highest == int(highest) else highest)
         c.max_score = float(payload.max_score)
     if payload.active is not None:
         c.active = bool(payload.active)
@@ -415,7 +442,7 @@ def admin_export_evaluations_xlsx(
         ws.append(
             [
                 safe_cell(s.evaluation.target.full_name if s.evaluation.target else s.evaluation.target_name),
-                safe_cell(s.evaluation.rater.full_name),
+                safe_cell(s.evaluation.rater.full_name if s.evaluation.rater else "—"),
                 safe_cell(s.criterion.name),
                 float(s.score),
                 float(s.criterion.max_score),
@@ -429,16 +456,110 @@ def admin_export_evaluations_xlsx(
             ]
         )
 
-    bio = io.BytesIO()
-    wb.save(bio)
-    bio.seek(0)
+    return _xlsx_response(wb, f"evaluations-{utcnow().strftime('%Y%m%d-%H%M%S')}.xlsx")
 
-    filename = f"evaluations-{utcnow().strftime('%Y%m%d-%H%M%S')}.xlsx"
-    return StreamingResponse(
-        bio,
-        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        headers={"Content-Disposition": f"attachment; filename={filename}"},
+
+@router.get("/evaluations/export/table")
+def admin_export_evaluations_table(
+    event_id: int,
+    view: Literal["detail", "report"] = "detail",
+    lang: Literal["en", "ru", "kk"] = "en",
+    ip: str = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    """One event as a workbook, laid out like the admin page: a row per rating, or per person (report)."""
+    if not db.query(Event.id).filter(Event.id == event_id).first():
+        raise fail("event_not_found")
+    evaluations = (
+        db.query(Evaluation)
+        .options(joinedload(Evaluation.rater), joinedload(Evaluation.target), joinedload(Evaluation.scores))
+        .filter(Evaluation.event_id == event_id)
+        .order_by(Evaluation.created_at.desc())
+        .all()
     )
+    if not evaluations:
+        raise fail("nothing_to_export")
+    criteria = db.query(Criterion).filter(Criterion.event_id == event_id).order_by(Criterion.id.asc()).all()
+    texts = json.loads((I18N_DIR / f"{lang}.json").read_text(encoding="utf-8"))
+
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    criteria_names = [safe_cell(c.name) for c in criteria]
+    if view == "report":
+        ws.title = "Report"
+        ws.append(["#", texts["common.participant"], texts["common.group"], *criteria_names,
+                   texts["admin.averagePercent"], texts["results.raters"]])
+        for number, person in enumerate(_report_rows(evaluations, criteria), start=1):
+            ws.append([
+                number,
+                safe_cell(person["name"] or texts["admin.external"]),
+                safe_cell(person["group"] or "—"),
+                *[person["means"].get(c.id) for c in criteria],
+                person["average"],
+                person["raters"],
+            ])
+            for cell in ws[ws.max_row][3:-2]:
+                cell.number_format = "0.0"
+            ws[ws.max_row][-2].number_format = "0.0%"
+    else:
+        ws.title = "Ratings"
+        ws.append([texts["common.participant"], texts["common.group"], texts["common.rater"], *criteria_names,
+                   texts["common.comment"], f"{texts['common.date']}, UTC"])
+        for ev in evaluations:
+            scores = {s.criterion_id: float(s.score) for s in ev.scores}
+            ws.append([
+                safe_cell((ev.target.full_name if ev.target else ev.target_name) or "—"),
+                safe_cell((ev.target.group if ev.target else None) or "—"),
+                safe_cell(ev.rater.full_name if ev.rater else "—"),
+                *[scores.get(c.id) for c in criteria],
+                safe_cell(ev.comment or ""),
+                ev.created_at,
+            ])
+        # A date that does not fit its column is shown as "####".
+        ws.column_dimensions[ws.cell(row=1, column=ws.max_column).column_letter].width = 20
+    ws.column_dimensions["B" if view == "report" else "A"].width = 30
+
+    return _xlsx_response(wb, f"{'report' if view == 'report' else 'ratings'}_event_{event_id}.xlsx")
+
+
+def _report_rows(evaluations: list[Evaluation], criteria: list[Criterion]) -> list[dict]:
+    """Averages per person, best first: the same calculation as renderEvalsReport in frontend/js/admin.js."""
+    people: dict[object, dict] = {}
+    for ev in evaluations:
+        key = ev.target_id or normalize_full_name(ev.target_name or "")
+        person = people.setdefault(key, {
+            "name": ev.target.full_name if ev.target else ev.target_name,
+            "group": ev.target.group if ev.target else None,
+            "scores": {},
+            "raters": set(),
+        })
+        person["raters"].add(ev.rater_id)
+        for s in ev.scores:
+            person["scores"].setdefault(s.criterion_id, []).append(float(s.score))
+
+    def total(values):
+        # Not sum(): it rounds differently from the page, which would change the order of equal averages.
+        return reduce(add, values, 0)
+
+    rows = []
+    # On equal averages the page lists accounts by id, then typed names in the order they come.
+    for _, person in sorted(people.items(), key=lambda item: item[0] if isinstance(item[0], int) else float("inf")):
+        means = {cid: total(values) / len(values) for cid, values in person["scores"].items()}
+        # A switched-off criterion is shown but not counted, as in the students' results.
+        counted = [c for c in criteria if c.active and c.id in means]
+        maximum = sum(float(c.max_score) for c in counted)
+        rows.append({
+            "name": person["name"],
+            "group": person["group"],
+            "means": means,
+            "average": total(means[c.id] for c in counted) / maximum if maximum > 0 else None,
+            "raters": len(person["raters"]),
+        })
+    # The page sorts by the percentage, and the multiplication can round two close averages together.
+    rows.sort(key=lambda row: -1 if row["average"] is None else row["average"] * 100, reverse=True)
+    return rows
 
 
 @router.get("/evaluations/export/csv")
@@ -509,7 +630,7 @@ def admin_export_evaluations_csv(
 
         writer.writerow([
             safe_cell(s.evaluation.target.full_name if s.evaluation.target else s.evaluation.target_name),
-            safe_cell(s.evaluation.rater.full_name),
+            safe_cell(s.evaluation.rater.full_name if s.evaluation.rater else "—"),
             safe_cell(s.criterion.name),
             float(s.score),
             float(s.criterion.max_score),

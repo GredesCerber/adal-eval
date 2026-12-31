@@ -123,7 +123,7 @@ This is a study project, not a hardened product.
 - One administrator account from the environment; student tokens live in `localStorage`, admin credentials in `sessionStorage`.
 - Passwords longer than 72 bytes are cut by bcrypt.
 - An anomaly needs at least six ratings of the same criterion: with fewer, a z-score of 2 cannot be reached. Flags are not shown in the interface.
-- A person's total is the sum over criteria, so an evaluation that skips a criterion lowers the average.
+- A person's total is the sum over criteria, so an evaluation that skips a criterion lowers the average. "Average %" in the admin report covers rated criteria only, so the two tables can order partly rated people differently.
 - No migration tool (additive columns are applied at start); SQLite only. Two simultaneous submissions can create a duplicate evaluation.
 
 ## License

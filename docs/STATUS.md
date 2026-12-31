@@ -8,13 +8,12 @@ A finished product for a reviewer: three languages, clear UI on a phone, and the
 ## In progress
 PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes), PR #4 (names and ratings only for people who share an event), PR #5 (codes for older active events), PR #6 (a code for an event that comes back from the archive) and PR #7 (PyJWT replaces python-jose) are merged. Nothing was deployed.
 
-In a draft PR, waiting for the owner's review: fixes for issues #8, #10, part of #9 and most of #12, each with a regression test. `python -m pytest` passes; the pages were not opened in a browser.
-- #8: a criterion set to "Not rated" loses its earlier score: the form sends `null` for it. A criterion that is not in the request keeps its score. A rating typed by name still only adds or replaces scores in the interface, because its form does not show the earlier ones.
-- #9: "Average %" in the admin report and its export counts active criteria only.
-- #10: the admin report shows one person for all spellings of a typed name.
-- #12: an admin password in any alphabet, no disabled accounts in the students' participant list and a fitting answer when such a name is typed, a fuller question before deleting a user, no unused filters on `GET /api/admin/evaluations`, no HTTP 500 on a double "Join".
+PR #13 is merged: fixes for issues #8 and #10, switched-off criteria in the admin report (#9) and most of #12.
 
-Still open: #9, whether the two tables should treat unrated criteria the same way (the admin report divides by the maximum of the rated criteria, the students' results count an unrated one as nothing, so partly rated people can rank differently); #11 (a real `.xlsx` from the "Excel" button; `tests/test_frontend.py` pins the current text file) and, from #12, what happens to higher scores when the maximum of a criterion is lowered.
+In a draft PR, waiting for the owner's review: the rest of issues #9, #11 and #12. `python -m pytest` passes; the pages were not opened in a browser.
+- #11: the "Excel" button downloads an `.xlsx` that the server builds (`GET /api/admin/evaluations/export/table`): numeric cells, dates in UTC, headers in the interface language. `_report_rows` in `backend/routes/admin.py` repeats the calculation of `renderEvalsReport` in `frontend/js/admin.js`: change both together, also the order on equal averages (`tests/test_frontend.py` compares the two).
+- #12: the maximum of a criterion cannot go below a score that was already given; score rows left without a rating do not count. The question before deleting a criterion mentions its scores.
+- #9: the README explains how the two tables treat skipped criteria; the calculation is unchanged.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -53,12 +52,16 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - 2026-12-23 (owner): an event without a code also gets one when it goes from the archive to active; an existing code never changes. Removing a code in the same save, or later while the event is active, leaves it open.
 - 2026-12-23: PyJWT 2.15.1 replaces python-jose 3.5.0, which has open critical security alerts and no fixed release. Token contents are the same and tokens issued before the change with `HS256` (the default), `HS384` or `HS512` keep working (`tests/test_tokens.py` holds one made by python-jose). `exp`, `sub` and `pv` are required; `iat` is written but not checked, so a server clock set back does not sign people out. Any other `JWT_ALG` stops the app at start. `cryptography` is no longer installed: only python-jose needed it.
 
+- 2026-12-31: lowering a maximum below a given score is refused; clamping or rescaling would change scores that people gave.
+- 2026-12-31: a skipped criterion lowers the total in the students' results and is left out of "Average %" in the admin report; both stay as they are.
+
 ## Before updating a running server
 - Check its Python version: 3.12+ is tested.
 - Back up the database first: columns are added at start, and ratings of older events become visible to participants only.
 - Active events without a join code get one: tell the teachers, newcomers will ask for it (admin panel, event list).
 - Start Uvicorn with `--no-proxy-headers`; behind a proxy set `TRUSTED_PROXIES`.
 - `python scripts/link_external_ratings.py` lists older by-name ratings that can be linked; read the list, then `--apply --ids ...` (or `--all`).
+- A criterion whose maximum was lowered earlier can still hold higher scores (averages above 100%): raise its maximum in the admin panel.
 - All users have to sign in again if the server is older than PR #1.
 - `pip install -r requirements.txt` does not remove old packages: build a new virtual environment, or run `pip uninstall python-jose ecdsa rsa pyasn1 cryptography`.
 - A `JWT_SECRET` under 32 bytes (48 for `HS384`, 64 for `HS512`) still works, but the log now shows a warning about it. Changing it signs everyone out.
@@ -66,6 +69,6 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the draft PR with the fixes above and decides on unrated criteria (#9), on #11 and on lowering a maximum (#12).
+1. Owner reviews the draft PR with the fixes above.
 2. Re-record the admin screenshots: the event list has a new "Join code" column.
 3. A native speaker reads `frontend/i18n/kk.json`.
