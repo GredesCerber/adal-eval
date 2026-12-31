@@ -430,6 +430,31 @@ def test_not_rated_is_sent_as_null_only_for_an_earlier_score(tmp_path):
     }
 
 
+def test_the_form_of_a_typed_name_opens_with_the_earlier_rating(tmp_path):
+    seen = run_js(tmp_path, "app.js", RATING_FORM + """
+        me = { id: 1 };
+        currentEvent = { id: 7 };
+        criteria = [{ id: 1, name: 'C1', max_score: 10 }, { id: 2, name: 'C2', max_score: 50 }];
+        openModal = closeModal = () => {};
+        const out = { paths: [] };
+        api = async (path, options) => {
+          if (options?.body) { out.body = options.body; return {}; }
+          out.paths.push(path);
+          return [{ rater_id: 1, rater_full_name: 'Me', comment: 'Clear slides', created_at: '2030-01-01T00:00:00',
+                    scores: [{ criterion_id: 1, score: 8 }, { criterion_id: 2, score: 40 }] }];
+        };
+        await openStudentModal(null, 'Guest & Speaker');
+        out.button = qs('#mSubmit').textContent;
+        choose(1, '');
+        await submitEvaluation();
+        return out;
+    """)
+    assert seen["paths"] == ["/api/events/7/evaluations?target_name=Guest+%26+Speaker"]
+    assert seen["button"] == "Update rating"
+    assert seen["body"] == {"target_name": "Guest & Speaker", "comment": "Clear slides",
+                            "scores": [{"criterion_id": 1, "score": None}, {"criterion_id": 2, "score": 40}]}
+
+
 def test_a_confirmation_is_not_lost_while_the_previous_action_is_running(tmp_path):
     done = run_js(tmp_path, "app.js", """
         let press;

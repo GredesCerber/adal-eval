@@ -452,14 +452,15 @@ async function openStudentModal(targetId, targetName = null) {
       if (request !== dialogRequest) return;
       dialogCriteria = list;
     }
-    let evals = [];
     if (targetId) {
       const participants = await api(`/api/events/${dialogEvent.id}/participants`);
       if (request !== dialogRequest) return;
       qs('#mTitle').textContent = participants.find(p => p.user_id === targetId)?.full_name || `#${targetId}`;
-      evals = await api(`/api/students/${targetId}/evaluations?event_id=${dialogEvent.id}`);
-      if (request !== dialogRequest) return;
     }
+    const evals = await api(targetId
+      ? `/api/students/${targetId}/evaluations?event_id=${dialogEvent.id}`
+      : `/api/events/${dialogEvent.id}/evaluations?${new URLSearchParams({ target_name: targetName })}`);
+    if (request !== dialogRequest) return;
 
     qs('#mForm').innerHTML = buildScoreInputs();
     const mine = evals.find(e => e.rater_id === me?.id);
@@ -485,7 +486,7 @@ function renderRatings(evals) {
   if (!evals.length) {
     qs('#mHead').innerHTML = '';
     qs('#mBody').innerHTML = '';
-    setStatus(qs('#mStatus'), currentTarget ? t('eval.noRatings') : '');
+    setStatus(qs('#mStatus'), t('eval.noRatings'));
     return;
   }
   qs('#mHead').innerHTML = `

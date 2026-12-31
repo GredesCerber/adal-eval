@@ -108,7 +108,7 @@ def test_an_earlier_rating_by_name_keeps_the_scores_that_are_not_sent(client, ap
     carol = api.register("carol", "Carol Example")
     assert api.evaluate_name(room["alice"], "Carol Example", room["event"], 4).status_code == 200
     api.join(room["event"], carol)
-    # The form of the account does not show the rating by name.
+    # A form that did not show the earlier rating sends only what was chosen in it.
     assert rate_with(client, room["alice"], carol, room["event"], {teamwork: 9}).status_code == 200
     assert stored_scores(api) == {quality: 4.0, teamwork: 9.0}
 
@@ -121,6 +121,49 @@ def test_not_rated_works_for_a_typed_name_too(client, api, room):
                                                                      {"criterion_id": teamwork, "score": 9}]})
     assert r.status_code == 200
     assert stored_scores(api) == {teamwork: 9.0}
+
+
+def forms(client, user, event, name):
+    """What the rating form of a typed name opens with: rater, comment and scores of every rating."""
+    r = client.get(f"/api/events/{event['id']}/evaluations", headers=user["headers"], params={"target_name": name})
+    assert r.status_code == 200, r.text
+    return {e["rater_id"]: (e["comment"], {s["criterion_id"]: s["score"] for s in e["scores"]}) for e in r.json()}
+
+
+def test_the_ratings_of_a_typed_name_can_be_read_before_changing_them(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    second = api.event("Second event", ("Design",))
+    api.join(second, room["alice"], room["bob"])
+    api.evaluate_name(room["alice"], "Guest Speaker", room["event"], 4, comment="Clear slides")
+    api.evaluate_name(room["bob"], "guest speaker", room["event"], 6)
+    api.evaluate_name(room["alice"], "Another Guest", room["event"], 9)
+    api.evaluate_name(room["alice"], "Guest Speaker", second, 1)
+
+    assert forms(client, room["alice"], room["event"], "  GUEST   speaker ") == {
+        room["alice"]["id"]: ("Clear slides", {quality: 4.0, teamwork: 4.0}),
+        room["bob"]["id"]: ("", {quality: 6.0, teamwork: 6.0}),
+    }
+    assert forms(client, room["alice"], second, "Guest Speaker") == {room["alice"]["id"]: ("", {second["criteria"][0]: 1.0})}
+    assert forms(client, room["alice"], room["event"], "Bob Example") == {}
+    assert forms(client, api.register("stranger"), room["event"], "Guest Speaker") == {}
+
+
+def test_the_form_of_an_account_opens_with_the_rating_that_saving_it_changes(client, api, room):
+    carol = api.register("carol", "Carol Example")
+    api.evaluate_name(room["alice"], "Carol Example", room["event"], 4, comment="Good questions")
+    api.evaluate_name(room["bob"], "Carol Example", room["event"], 6)
+    api.join(room["event"], carol)
+
+    def shown(user):
+        r = client.get(f"/api/students/{carol['id']}/evaluations", headers=user["headers"], params={"event_id": room["event"]["id"]})
+        return [(e["rater_id"], e["comment"], [s["score"] for s in e["scores"]]) for e in r.json()]
+
+    # Only the reader's own rating by name: saving takes that one over.
+    assert shown(room["alice"]) == [(room["alice"]["id"], "Good questions", [4.0, 4.0])]
+    assert shown(carol) == []
+    # With two participants of this name saving makes a new rating, so the form starts empty.
+    api.join(room["event"], api.register("namesake", "Carol Example"))
+    assert shown(room["alice"]) == []
 
 
 def test_a_rating_needs_at_least_one_score(client, api, room):
