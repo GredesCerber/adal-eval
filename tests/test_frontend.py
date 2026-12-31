@@ -430,6 +430,26 @@ def test_not_rated_is_sent_as_null_only_for_an_earlier_score(tmp_path):
     }
 
 
+def test_a_confirmation_is_not_lost_while_the_previous_action_is_running(tmp_path):
+    done = run_js(tmp_path, "app.js", """
+        let press;
+        qs('#confirmOk').addEventListener = (type, handler) => { press = handler; };
+        openModal = closeModal = initResultsEventSelect = () => {};
+        bindUi();
+        const done = [];
+        let answer;
+        confirmAction(() => ['Join', ''], () => new Promise(resolve => { answer = () => { done.push('join'); resolve(); }; }));
+        const first = press();
+        confirmAction(() => ['Leave', ''], async () => { done.push('leave'); });
+        answer();
+        await first;
+        await press();
+        await press(); // nothing is waiting any more
+        return done;
+    """)
+    assert done == ["join", "leave"]
+
+
 def test_a_score_above_a_lowered_maximum_is_not_sent_unless_it_is_changed(tmp_path):
     seen = run_js(tmp_path, "app.js", RATING_FORM + """
         const out = {};

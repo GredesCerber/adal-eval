@@ -773,10 +773,9 @@ function bindUi() {
   qs('#confirmCancel').addEventListener('click', () => closeModal('confirmModal'));
   qs('#confirmOk').addEventListener('click', async () => {
     closeModal('confirmModal');
-    if (confirmCallback) {
-      await confirmCallback();
-      confirmCallback = null;
-    }
+    const callback = confirmCallback;
+    confirmCallback = null; // before waiting: another question may be asked meanwhile
+    await callback?.();
   });
 }
 
