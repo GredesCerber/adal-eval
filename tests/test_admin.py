@@ -149,10 +149,11 @@ def test_formula_hidden_after_a_separator_is_neutralised(api, room):
 
 
 def test_control_characters_do_not_break_the_exports(client, api, room):
-    r = api.evaluate_name(room["alice"], "Guest\u0001Speaker", room["event"], comment="bell\u0007")
+    r = api.evaluate_name(room["alice"], "Guest\u0001Speaker\uffff", room["event"], comment="bell\u0007\ufffe")
     assert r.status_code == 200
     assert export_rows(api, "xlsx")[0][0] == "GuestSpeaker"
     assert client.get("/api/results/export/xlsx", headers=room["alice"]["headers"]).status_code == 200
+    assert event_table(api, room["event"])["A2"].value == "GuestSpeaker"
 
 
 def test_the_exports_show_a_dash_when_the_author_of_a_rating_is_gone(api, room, db):
