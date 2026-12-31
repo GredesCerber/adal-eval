@@ -269,7 +269,12 @@ def admin_update_criteria(
         c.description = payload.description.strip()
     if payload.max_score is not None:
         if payload.max_score < c.max_score:
-            highest = db.query(func.max(EvaluationScore.score)).filter(EvaluationScore.criterion_id == criterion_id).scalar()
+            highest = (
+                db.query(func.max(EvaluationScore.score))
+                .join(Evaluation, Evaluation.id == EvaluationScore.evaluation_id)  # skips scores left without a rating
+                .filter(EvaluationScore.criterion_id == criterion_id)
+                .scalar()
+            )
             if highest is not None and payload.max_score < highest:
                 raise fail("max_below_scores", score=int(highest) if highest == int(highest) else highest)
         c.max_score = float(payload.max_score)

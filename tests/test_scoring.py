@@ -83,6 +83,16 @@ def test_the_maximum_does_not_go_below_a_given_score(api, room, db):
     assert api.admin("PATCH", url, json={"max_score": 7}).status_code == 200
 
 
+def test_a_score_without_its_rating_does_not_hold_the_maximum(api, room, db):
+    quality, _ = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 4)
+    db.add(EvaluationScore(evaluation_id=9999, criterion_id=quality, score=9))
+    db.commit()
+    url = f"/api/admin/criteria/{quality}"
+    assert api.admin("PATCH", url, json={"max_score": 5}).status_code == 200
+    assert api.admin("PATCH", url, json={"max_score": 3}).json()["params"] == {"score": 4}
+
+
 def test_a_criterion_switched_on_again_keeps_its_score(client, api, room):
     quality, teamwork = room["event"]["criteria"]
     api.evaluate(room["alice"], room["bob"], room["event"], 3)
