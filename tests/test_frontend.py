@@ -252,3 +252,29 @@ def test_opening_a_dialog_clears_finished_messages_that_would_cover_its_buttons(
         return shown;
     """)
     assert left == ["error"]
+
+
+def test_the_report_average_leaves_out_switched_off_criteria(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        currentEventId = 1;
+        evalsViewMode = 'report';
+        const criteria = [{ id: 1, name: 'Quality', max_score: 10, active: true },
+                          { id: 2, name: 'Old', max_score: 10, active: false }];
+        const rating = (id, name, scores) => ({ id, target_user_id: id, target_full_name: name, target_group: 'G', rater_user_id: 9,
+          scores: Object.entries(scores).map(([criterion_id, score]) => ({ criterion_id: +criterion_id, score })) });
+        const ratings = [rating(1, 'First', { 1: 6, 2: 10 }), rating(2, 'Second', { 1: 8, 2: 1 }), rating(3, 'Third', { 2: 10 })];
+        adminReq = async (path) => path.includes('criteria') ? criteria : ratings;
+        await loadEvals();
+        await exportExcel();
+        const rows = qs('#evalsBody').innerHTML.split('</tr>').slice(0, 3)
+          .map(row => row.replace(/<[^>]*>/g, ' ').trim().split(/\\s+/));
+        return { rows, csv: blobs[0] };
+    """)
+    # number, name, group, both criteria, average, raters
+    assert seen["rows"] == [
+        ["1", "Second", "G", "8.0", "1.0", "80.0%", "1"],
+        ["2", "First", "G", "6.0", "10.0", "60.0%", "1"],
+        ["3", "Third", "G", "—", "10.0", "—", "1"],
+    ]
+    for line in ('"First";"G";"6.0";"10.0";"60.0%"', '"Second";"G";"8.0";"1.0";"80.0%"', '"Third";"G";"";"10.0";""'):
+        assert line in seen["csv"], line
