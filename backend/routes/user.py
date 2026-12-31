@@ -67,6 +67,27 @@ def _check_scores(payload: CreateEvaluationRequest, active_criteria: dict[int, C
             raise fail("score_too_high", criterion=crit.name, max=int(crit.max_score))
 
 
+def _same_rating(db: Session, target: User, event_id: Optional[int]):
+    """Condition on Evaluation: ratings of this account, also those by name that belong to it."""
+    name = normalize_full_name(target.full_name)
+    people = db.query(User.full_name)
+    if event_id is not None:
+        people = people.join(EventParticipant, EventParticipant.user_id == User.id).filter(EventParticipant.event_id == event_id)
+    same_rating = Evaluation.target_id == target.id
+    if sum(normalize_full_name(full_name) == name for (full_name,) in people) == 1:
+        # Rated by name before this person joined: the same rating, not a second one.
+        same_rating = or_(same_rating, and_(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == name))
+    return same_rating
+
+
+def _latest_per_rater(evals_q, stats: dict) -> list[EvaluationPublic]:
+    """Only the latest rating of each rater, newest first."""
+    latest: dict[int, Evaluation] = {}
+    for e in evals_q.order_by(Evaluation.created_at.desc()):
+        latest.setdefault(int(e.rater_id), e)
+    return [EvaluationPublic(**evaluation_to_dict(e, stats=stats)) for e in latest.values()]
+
+
 def _criteria_labels(criteria: list[Criterion]) -> dict[int, str]:
     """Column names by criterion id; the id is added only when two criteria share a name."""
     names = [c.name for c in criteria]
@@ -444,26 +465,41 @@ def student_evaluations(
         raise fail("student_not_found")
 
     stats = get_stats_for_target(db, target_id=target_id, viewer_id=current.id, event_id=event_id)
-    # keep only latest evaluation per rater to avoid clutter
     evals_q = (
         db.query(Evaluation)
         .options(joinedload(Evaluation.rater), joinedload(Evaluation.scores).joinedload(EvaluationScore.criterion))
-        .filter(Evaluation.target_id == target_id, visible_to(current.id))
+        .filter(visible_to(current.id))
     )
-    if event_id is not None:
-        evals_q = evals_q.filter(Evaluation.event_id == event_id)
-    evals_all = evals_q.order_by(Evaluation.created_at.desc()).all()
+    if event_id is None:
+        evals_q = evals_q.filter(Evaluation.target_id == target_id)
+    else:
+        shown = Evaluation.target_id == target_id
+        if _is_participant(db, event_id, target_id):
+            # The reader's own rating by name is listed too: a new rating of this participant replaces it.
+            shown = or_(shown, and_(Evaluation.rater_id == current.id, _same_rating(db, target, event_id)))
+        evals_q = evals_q.filter(Evaluation.event_id == event_id, shown)
+    return _latest_per_rater(evals_q, stats)
 
-    seen_raters: set[int] = set()
-    evals: list[Evaluation] = []
-    for e in evals_all:
-        rid = int(e.rater_id)
-        if rid in seen_raters:
-            continue
-        seen_raters.add(rid)
-        evals.append(e)
 
-    return [EvaluationPublic(**evaluation_to_dict(e, stats=stats)) for e in evals]
+@router.get("/events/{event_id}/evaluations", response_model=list[EvaluationPublic])
+def named_evaluations(
+    event_id: int,
+    target_name: str = Query(max_length=200),
+    db: Session = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
+    """Ratings of a person without an account, by the typed name."""
+    evals_q = (
+        db.query(Evaluation)
+        .options(joinedload(Evaluation.rater), joinedload(Evaluation.scores).joinedload(EvaluationScore.criterion))
+        .filter(
+            Evaluation.event_id == event_id,
+            Evaluation.target_id.is_(None),
+            Evaluation.target_name_normalized == normalize_full_name(target_name),
+            visible_to(current.id),
+        )
+    )
+    return _latest_per_rater(evals_q, {})
 
 
 @router.post("/students/{target_id}/evaluate", response_model=dict)
@@ -501,17 +537,8 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
 
     # If the user already evaluated this target, update their latest evaluation instead of creating a new one.
     # Also delete older duplicates (legacy data).
-    name = normalize_full_name(target.full_name)
-    people = db.query(User.full_name)
-    if event_id is not None:
-        people = people.join(EventParticipant, EventParticipant.user_id == User.id).filter(EventParticipant.event_id == event_id)
-    same_rating = Evaluation.target_id == target_id
-    if sum(normalize_full_name(full_name) == name for (full_name,) in people) == 1:
-        # Rated by name before this person joined: the same rating, not a second one.
-        same_rating = or_(same_rating, and_(Evaluation.target_id.is_(None), Evaluation.target_name_normalized == name))
-
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
-        Evaluation.rater_id == current.id, same_rating, Evaluation.event_id == event_id
+        Evaluation.rater_id == current.id, _same_rating(db, target, event_id), Evaluation.event_id == event_id
     )
     existing = existing_q.order_by(Evaluation.created_at.desc()).all()
 

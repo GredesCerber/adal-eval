@@ -25,6 +25,13 @@ function debounce(fn, ms = 250) {
   return (...args) => { clearTimeout(t); t = setTimeout(() => fn(...args), ms); };
 }
 
+// An answer is used only while no newer request of its kind has been sent.
+const lastRequest = {};
+function newRequest(kind) {
+  const number = lastRequest[kind] = (lastRequest[kind] || 0) + 1;
+  return () => number === lastRequest[kind];
+}
+
 // ==================== STATE ====================
 let events = [];
 let currentEventId = null;
@@ -416,6 +423,7 @@ async function deleteEvent(id) {
 
 // ==================== КРИТЕРИИ ====================
 async function loadCriteria() {
+  const isLatest = newRequest('criteria');
   if (!requireEvent()) {
     qs('#critBody').innerHTML = emptyRow(6, t('results.pickEvent'));
     return;
@@ -424,11 +432,13 @@ async function loadCriteria() {
   const status = qs('#critStatus');
   status.textContent = '...';
   try {
-    criteria = await adminReq(`/api/admin/criteria?event_id=${currentEventId}`);
+    const list = await adminReq(`/api/admin/criteria?event_id=${currentEventId}`);
+    if (!isLatest()) return;
+    criteria = list;
     renderCriteriaTable();
     status.textContent = t('admin.total', { count: criteria.length });
   } catch (e) {
-    status.textContent = e.message;
+    if (isLatest()) status.textContent = e.message;
   }
 }
 
@@ -518,6 +528,7 @@ async function deleteCrit(id) {
 // ==================== ПОЛЬЗОВАТЕЛИ ====================
 async function loadUsers() {
   const status = qs('#usersStatus');
+  const isLatest = newRequest('users');
   status.textContent = '...';
   try {
     const q = qs('#userQ').value.trim();
@@ -527,11 +538,12 @@ async function loadUsers() {
     if (group) params.set('group', group);
     
     const res = await adminReq(`/api/admin/users?${params.toString()}`);
+    if (!isLatest()) return;
     users = res.items || [];
     renderUsersTable();
     status.textContent = t('admin.total', { count: res.total });
   } catch (e) {
-    status.textContent = e.message;
+    if (isLatest()) status.textContent = e.message;
   }
 }
 
@@ -667,6 +679,7 @@ function invalidateCriteriaCache(eventId) {
 }
 
 async function loadEvals() {
+  const isLatest = newRequest('evals');
   if (!requireEvent()) {
     qs('#evalsHead').innerHTML = '';
     qs('#evalsBody').innerHTML = emptyRow(1, t('results.pickEvent'));
@@ -686,6 +699,7 @@ async function loadEvals() {
       adminReq(`/api/admin/evaluations?${params.toString()}`),
       getCachedCriteria(currentEventId)
     ]);
+    if (!isLatest()) return;
     
     // Фильтрация по поиску и группе
     let filtered = evals;
@@ -709,6 +723,7 @@ async function loadEvals() {
       renderEvalsDetail(filtered, eventCriteria, status);
     }
   } catch (e) {
+    if (!isLatest()) return;
     status.textContent = e.message;
     qs('#evalsBody').innerHTML = emptyRow(1, e.message);
   }

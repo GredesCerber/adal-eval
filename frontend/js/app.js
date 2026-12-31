@@ -13,13 +13,22 @@ function debounce(fn, ms = 250) {
 let me = null;
 let events = [];
 let currentEvent = null;  // the joined event being rated
-let criteria = [];
+let criteria = [];        // of the current event; empty until they are loaded
 let currentTarget = null;
 let currentTargetName = null;
+let dialogEvent = null;   // event and criteria the open rating dialog was built for
+let dialogCriteria = [];
 let dialogEvals = null;   // ratings shown in the open rating dialog, once loaded
 let shownDetail = null;   // row behind the open details dialog
 let confirmTexts = null;
 let joiningEvent = null;  // event behind the open join dialog
+
+// An answer is used only while no newer request of its kind has been sent.
+const lastRequest = {};
+function newRequest(kind) {
+  const number = lastRequest[kind] = (lastRequest[kind] || 0) + 1;
+  return () => number === lastRequest[kind];
+}
 
 // ==================== HELPERS ====================
 
@@ -73,14 +82,18 @@ async function loadMe() {
 async function loadEvents() {
   const status = qs('#eventsStatus');
   const grid = qs('#eventsGrid');
+  const isLatest = newRequest('events');
   setStatus(status, t('common.loading'));
   if (!events.length) grid.innerHTML = '<div class="skeleton skeleton-card"></div>'.repeat(3);
   try {
-    events = await api('/api/events?active_only=false');
+    const list = await api('/api/events?active_only=false');
+    if (!isLatest()) return;
+    events = list;
     renderEventsGrid();
     updateCurrentEvent();
     setStatus(status, t('events.count', { count: events.length }));
   } catch (e) {
+    if (!isLatest()) return;
     setStatus(status, '');
     grid.innerHTML = `<div class="empty-state error-state"><p>${escapeHtml(e.message)}</p>
       <button type="button" class="btn" id="retryEvents">${escapeHtml(t('common.retry'))}</button></div>`;
@@ -144,6 +157,14 @@ function renderEventsGrid() {
     () => [t('events.leaveTitle'), leaveText(+btn.dataset.leave)], () => leaveEvent(+btn.dataset.leave))));
 }
 
+function setCurrentEvent(event) {
+  if (event?.id !== currentEvent?.id) {
+    criteria = [];
+    qs('#studentsBody').innerHTML = '';
+  }
+  currentEvent = event;
+}
+
 function updateCurrentEvent() {
   const joined = events.filter(e => e.is_active && e.is_joined);
   const evalNotActive = qs('#evalNotActive');
@@ -154,12 +175,12 @@ function updateCurrentEvent() {
     evalNotActive.style.display = 'none';
     evalContent.style.display = '';
     evalSelect.innerHTML = joined.map(e => `<option value="${e.id}">${escapeHtml(e.name)}</option>`).join('');
-    currentEvent = joined.find(e => e.id === currentEvent?.id) || joined[0];
+    setCurrentEvent(joined.find(e => e.id === currentEvent?.id) || joined[0]);
     evalSelect.value = currentEvent.id;
   } else {
     evalNotActive.style.display = '';
     evalContent.style.display = 'none';
-    currentEvent = null;
+    setCurrentEvent(null);
   }
   updateResultsEventSelect();
 }
@@ -250,11 +271,17 @@ function initResultsEventSelect() {
   });
 }
 
-async function afterJoining() {
-  toast(t('events.joinedToast'), 'success');
+// After joining or leaving: another event may be the current one, on any tab.
+async function reloadEventData() {
   await loadEvents();
   await loadCriteria();
   await loadStudents();
+  if (qs('#tab-results').style.display !== 'none') await loadResults();
+}
+
+async function afterJoining() {
+  toast(t('events.joinedToast'), 'success');
+  await reloadEventData();
 }
 
 async function joinEvent(eventId) {
@@ -291,13 +318,15 @@ async function submitJoinCode(submit) {
   submit.preventDefault();
   if (!validateForm(qs('#joinForm'))) return;
   const status = qs('#joinStatus');
+  const event = joiningEvent;
   setStatus(status, '');
   try {
-    await api(`/api/events/${joiningEvent.id}/join`, { method: 'POST', body: { code: qs('#joinCode').value } });
-    closeModal('joinModal');
+    await api(`/api/events/${event.id}/join`, { method: 'POST', body: { code: qs('#joinCode').value } });
+    if (joiningEvent === event) closeModal('joinModal');
     await afterJoining();
   } catch (e) {
-    showError(status, e, { join_code_wrong: qs('#joinCode'), join_code_required: qs('#joinCode') });
+    if (joiningEvent !== event) toast(e.message, 'error');
+    else showError(status, e, { join_code_wrong: qs('#joinCode'), join_code_required: qs('#joinCode') });
   }
 }
 
@@ -305,15 +334,17 @@ async function leaveEvent(eventId) {
   try {
     await api(`/api/events/${eventId}/leave`, { method: 'POST' });
     toast(t('events.leftToast'), 'success');
-    await loadEvents();
+    await reloadEventData();
   } catch (e) {
     toast(e.message, 'error');
   }
 }
 
 async function loadCriteria() {
-  if (!currentEvent) { criteria = []; return; }
-  criteria = await api(`/api/events/${currentEvent.id}/criteria`);
+  if (!currentEvent) return;
+  const eventId = currentEvent.id;
+  const list = await api(`/api/events/${eventId}/criteria`);
+  if (eventId === currentEvent?.id) criteria = list;
 }
 
 // The administrator removed this student while the page was open.
@@ -334,11 +365,13 @@ async function loadStudents() {
 
   const eventId = currentEvent.id;
   const status = qs('#evalStatus');
+  const isLatest = newRequest('students');
   setStatus(status, t('common.loading'));
   try {
     const q = qs('#studentQ').value.trim().toLowerCase();
     const group = normalizeGroupValue(qs('#studentGroup')).toLowerCase();
     const participants = await api(`/api/events/${eventId}/participants`);
+    if (!isLatest() || eventId !== currentEvent?.id) return;
 
     // You cannot rate yourself, so you are not listed.
     const filtered = participants.filter(p => p.user_id !== me?.id
@@ -360,9 +393,10 @@ async function loadStudents() {
 
     setStatus(status, t('events.participants', { count: filtered.length }));
   } catch (e) {
+    if (!isLatest() || eventId !== currentEvent?.id) return;
     qs('#studentsBody').innerHTML = '';
     if (e.code === 'join_first' && await movedToAnotherEvent(eventId)) toast(e.message, 'error');
-    else setStatus(status, e.message, true);
+    else if (isLatest()) setStatus(status, e.message, true);
   }
 }
 
@@ -385,7 +419,7 @@ function scoreControl(c) {
 }
 
 function buildScoreInputs() {
-  return `<div class="score-inputs">${criteria.map(c => `
+  return `<div class="score-inputs">${dialogCriteria.map(c => `
     <fieldset class="score-row">
       <legend>${escapeHtml(c.name)}</legend>
       ${c.description ? `<p class="muted">${escapeHtml(c.description)}</p>` : ''}
@@ -397,6 +431,8 @@ let dialogRequest = 0;
 
 async function openStudentModal(targetId, targetName = null) {
   const request = ++dialogRequest;
+  dialogEvent = currentEvent;
+  dialogCriteria = criteria;
   dialogEvals = null;
   currentTarget = targetId;
   currentTargetName = targetName;
@@ -411,14 +447,20 @@ async function openStudentModal(targetId, targetName = null) {
   openModal('studentModal');
 
   try {
-    let evals = [];
+    if (!dialogCriteria.length) {
+      const list = await api(`/api/events/${dialogEvent.id}/criteria`);
+      if (request !== dialogRequest) return;
+      dialogCriteria = list;
+    }
     if (targetId) {
-      const participants = await api(`/api/events/${currentEvent.id}/participants`);
+      const participants = await api(`/api/events/${dialogEvent.id}/participants`);
       if (request !== dialogRequest) return;
       qs('#mTitle').textContent = participants.find(p => p.user_id === targetId)?.full_name || `#${targetId}`;
-      evals = await api(`/api/students/${targetId}/evaluations?event_id=${currentEvent.id}`);
-      if (request !== dialogRequest) return;
     }
+    const evals = await api(targetId
+      ? `/api/students/${targetId}/evaluations?event_id=${dialogEvent.id}`
+      : `/api/events/${dialogEvent.id}/evaluations?${new URLSearchParams({ target_name: targetName })}`);
+    if (request !== dialogRequest) return;
 
     qs('#mForm').innerHTML = buildScoreInputs();
     const mine = evals.find(e => e.rater_id === me?.id);
@@ -444,19 +486,19 @@ function renderRatings(evals) {
   if (!evals.length) {
     qs('#mHead').innerHTML = '';
     qs('#mBody').innerHTML = '';
-    setStatus(qs('#mStatus'), currentTarget ? t('eval.noRatings') : '');
+    setStatus(qs('#mStatus'), t('eval.noRatings'));
     return;
   }
   qs('#mHead').innerHTML = `
     <tr>
       <th>${escapeHtml(t('common.rater'))}</th>
-      ${criteria.map(c => `<th>${escapeHtml(c.name)}</th>`).join('')}
+      ${dialogCriteria.map(c => `<th>${escapeHtml(c.name)}</th>`).join('')}
       <th>${escapeHtml(t('common.total'))}</th>
     </tr>
   `;
   qs('#mBody').innerHTML = evals.map(e => {
     const byCid = Object.fromEntries((e.scores || []).map(s => [String(s.criterion_id), Math.round(s.score)]));
-    const values = criteria.map(c => byCid[String(c.id)]);
+    const values = dialogCriteria.map(c => byCid[String(c.id)]);
     const comment = visibleComment(e.comment, 40);
     return `
       <tr>
@@ -504,15 +546,16 @@ async function submitEvaluation(event) {
     const comment = qs('#mComment').value;
 
     if (currentTarget) {
-      await api(`/api/students/${currentTarget}/evaluate`, { method: 'POST', body: { event_id: currentEvent.id, comment, scores } });
+      await api(`/api/students/${currentTarget}/evaluate`, { method: 'POST', body: { event_id: dialogEvent.id, comment, scores } });
     } else {
-      await api(`/api/events/${currentEvent.id}/evaluate`, { method: 'POST', body: { target_name: currentTargetName, comment, scores } });
+      await api(`/api/events/${dialogEvent.id}/evaluate`, { method: 'POST', body: { target_name: currentTargetName, comment, scores } });
     }
 
     toast(t('eval.saved'), 'success');
     if (request === dialogRequest) closeModal('studentModal');
   } catch (e) {
-    setStatus(status, e.message, true);
+    if (request === dialogRequest && qs('#studentModal').classList.contains('open')) setStatus(status, e.message, true);
+    else toast(e.message, 'error'); // that form is gone
   }
 }
 
@@ -521,6 +564,7 @@ async function submitEvaluation(event) {
 async function loadResults() {
   const status = qs('#resultsStatus');
   const eventId = qs('#resultsEvent').value;
+  const isLatest = newRequest('results');
   if (!eventId) {
     qs('#resultsHead').innerHTML = '';
     qs('#resultsBody').innerHTML = emptyRow(1, t(getResultsEvents().length ? 'results.pickEvent' : 'results.noEvents'));
@@ -537,6 +581,7 @@ async function loadResults() {
     if (group) params.set('group', group);
 
     const rows = await api(`/api/results?${params.toString()}`);
+    if (!isLatest()) return;
     const criteriaKeys = rows.length ? Object.keys(rows[0].criteria) : [];
     const score = (v) => v === null ? '—' : formatNumber(v, 1);
 
@@ -568,7 +613,7 @@ async function loadResults() {
 
     setStatus(status, t('results.rows', { count: rows.length }));
   } catch (e) {
-    setStatus(status, e.message, true);
+    if (isLatest()) setStatus(status, e.message, true);
   }
 }
 
@@ -577,7 +622,7 @@ function detailParams(row, eventId) {
 }
 
 async function openDetailModal(row, eventId) {
-  shownDetail = { row, eventId };
+  const shown = shownDetail = { row, eventId };
   qs('#dSub').textContent = row.display_name || row.student_full_name;
   qs('#dHead').innerHTML = '';
   qs('#dBody').innerHTML = emptyRow(1, t('common.loading'));
@@ -585,6 +630,7 @@ async function openDetailModal(row, eventId) {
 
   try {
     const details = await api(`/api/results/detail?${detailParams(row, eventId).toString()}`);
+    if (shown !== shownDetail) return;
 
     if (!details.length) {
       qs('#dBody').innerHTML = emptyRow(1, t('eval.noRatings'));
@@ -611,7 +657,7 @@ async function openDetailModal(row, eventId) {
       </tr>
     `).join('');
   } catch (e) {
-    qs('#dBody').innerHTML = emptyRow(1, e.message);
+    if (shown === shownDetail) qs('#dBody').innerHTML = emptyRow(1, e.message);
   }
 }
 
@@ -726,10 +772,7 @@ function bindUi() {
     btn.addEventListener('click', async () => {
       showTab(btn.dataset.tab);
       if (btn.dataset.tab === 'results') await loadResults();
-      if (btn.dataset.tab === 'eval') {
-        await loadCriteria();
-        await loadStudents();
-      }
+      if (btn.dataset.tab === 'eval') await Promise.all([loadCriteria(), loadStudents()]);
     });
   });
 
@@ -740,9 +783,8 @@ function bindUi() {
 
   qs('#evalEvent').addEventListener('change', async () => {
     const eventId = +qs('#evalEvent').value;
-    currentEvent = events.find(e => e.id === eventId) || null;
-    await loadCriteria();
-    await loadStudents();
+    setCurrentEvent(events.find(e => e.id === eventId) || null);
+    await Promise.all([loadCriteria(), loadStudents()]);
   });
 
   qs('#eventsSearch').addEventListener('input', debounce(renderEventsGrid));
@@ -773,10 +815,9 @@ function bindUi() {
   qs('#confirmCancel').addEventListener('click', () => closeModal('confirmModal'));
   qs('#confirmOk').addEventListener('click', async () => {
     closeModal('confirmModal');
-    if (confirmCallback) {
-      await confirmCallback();
-      confirmCallback = null;
-    }
+    const callback = confirmCallback;
+    confirmCallback = null; // before waiting: another question may be asked meanwhile
+    await callback?.();
   });
 }
 

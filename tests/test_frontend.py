@@ -430,6 +430,229 @@ def test_not_rated_is_sent_as_null_only_for_an_earlier_score(tmp_path):
     }
 
 
+def test_the_form_of_a_typed_name_opens_with_the_earlier_rating(tmp_path):
+    seen = run_js(tmp_path, "app.js", RATING_FORM + """
+        me = { id: 1 };
+        currentEvent = { id: 7 };
+        criteria = [{ id: 1, name: 'C1', max_score: 10 }, { id: 2, name: 'C2', max_score: 50 }];
+        openModal = closeModal = () => {};
+        const out = { paths: [] };
+        api = async (path, options) => {
+          if (options?.body) { out.body = options.body; return {}; }
+          out.paths.push(path);
+          return [{ rater_id: 1, rater_full_name: 'Me', comment: 'Clear slides', created_at: '2030-01-01T00:00:00',
+                    scores: [{ criterion_id: 1, score: 8 }, { criterion_id: 2, score: 40 }] }];
+        };
+        await openStudentModal(null, 'Guest & Speaker');
+        out.button = qs('#mSubmit').textContent;
+        choose(1, '');
+        await submitEvaluation();
+        return out;
+    """)
+    assert seen["paths"] == ["/api/events/7/evaluations?target_name=Guest+%26+Speaker"]
+    assert seen["button"] == "Update rating"
+    assert seen["body"] == {"target_name": "Guest & Speaker", "comment": "Clear slides",
+                            "scores": [{"criterion_id": 1, "score": None}, {"criterion_id": 2, "score": 40}]}
+
+
+def test_a_confirmation_is_not_lost_while_the_previous_action_is_running(tmp_path):
+    done = run_js(tmp_path, "app.js", """
+        let press;
+        qs('#confirmOk').addEventListener = (type, handler) => { press = handler; };
+        openModal = closeModal = initResultsEventSelect = () => {};
+        bindUi();
+        const done = [];
+        let answer;
+        confirmAction(() => ['Join', ''], () => new Promise(resolve => { answer = () => { done.push('join'); resolve(); }; }));
+        const first = press();
+        confirmAction(() => ['Leave', ''], async () => { done.push('leave'); });
+        answer();
+        await first;
+        await press();
+        await press(); // nothing is waiting any more
+        return done;
+    """)
+    assert done == ["join", "leave"]
+
+
+# "api" that answers when told to: answer(part of the path, data) settles the oldest matching request.
+SLOW_API = """
+    const waiting = [];
+    api = (path, options) => new Promise((resolve, reject) => waiting.push({ path, options, resolve, reject }));
+    const settle = async (part, how, value) => {
+      const i = waiting.findIndex(request => request.path.includes(part));
+      if (i < 0) return; // the asserts show what the page did instead
+      waiting.splice(i, 1)[0][how](value);
+      for (let turn = 0; turn < 20; turn += 1) await null; // lets the page work with it
+    };
+    const answer = (part, data) => settle(part, 'resolve', data);
+    const refuse = (part, message) => settle(part, 'reject', new Error(message));
+    me = { id: 1 };
+    openModal = closeModal = () => {};
+    const person = (id, name) => ({ user_id: id, full_name: name, nickname: name, group: 'G' });
+    events = [1, 2].map(id => ({ id, name: `Event ${id}`, is_active: true, is_joined: true, participants_count: 1 }));
+    const listeners = {};
+    for (const id of ['evalEvent', 'evalForm']) qs(`#${id}`).addEventListener = (type, handler) => { listeners[id] = handler; };
+    const pickEvent = (id) => { qs('#evalEvent').value = String(id); return listeners.evalEvent(); };
+"""
+
+
+def test_a_late_answer_does_not_replace_the_event_chosen_after_it(tmp_path):
+    seen = run_js(tmp_path, "app.js", SLOW_API + """
+        initResultsEventSelect = () => {};
+        bindUi();
+        pickEvent(1);
+        pickEvent(2);
+        await answer('/events/2/criteria', [{ id: 20, name: 'Second', max_score: 10 }]);
+        await answer('/events/2/participants', [person(5, 'Second Person')]);
+        const status = qs('#evalStatus').textContent;
+        await answer('/events/1/criteria', [{ id: 10, name: 'First', max_score: 10 }]);
+        await refuse('/events/1/participants', 'offline');
+        const before = [criteria[0].name, qs('#studentsBody').innerHTML.includes('Second Person'), qs('#evalStatus').textContent === status];
+        pickEvent(1); // nothing of the other event stays on the page while its own data is on the way
+        return { before, after: [criteria.length, qs('#studentsBody').innerHTML] };
+    """)
+    assert seen == {"before": ["Second", True, True], "after": [0, ""]}
+
+
+def test_a_late_answer_does_not_replace_a_newer_search(tmp_path):
+    seen = run_js(tmp_path, "app.js", SLOW_API + """
+        currentEvent = events[0];
+        qs('#studentQ').value = 'ann';
+        loadStudents();
+        qs('#studentQ').value = '';
+        loadStudents();
+        const people = [person(5, 'Ann'), person(6, 'Ben')];
+        const [older, newer] = waiting.splice(0);
+        waiting.push(newer, older);
+        await answer('participants', people);
+        await answer('participants', people);
+
+        qs('#resultsEvent').value = '1';
+        loadResults();
+        qs('#resultsEvent').value = '2';
+        loadResults();
+        const row = (name) => ({ key: 'n:x', display_name: name, criteria: {}, overall_mean: 1, raters_count: 1 });
+        await answer('event_id=2', [row('Second')]);
+        await answer('event_id=1', [row('First')]);
+
+        openDetailModal({ key: 'u:1', display_name: 'A' }, 1);
+        openDetailModal({ key: 'u:2', display_name: 'B' }, 1);
+        const detail = (name) => ({ rater_full_name: name, scores: { Q: 1 }, total_score: 1, comment: '', created_at: '2030-01-01T00:00:00' });
+        await answer('u%3A2', [detail('Rater of B')]);
+        await answer('u%3A1', [detail('Rater of A')]);
+
+        loadEvents();
+        loadEvents();
+        const [first, second] = waiting.splice(0);
+        waiting.push(second, first);
+        await answer('/api/events', events);
+        await answer('/api/events', []);
+        return { list: qs('#studentsBody').innerHTML, results: qs('#resultsBody').innerHTML, details: qs('#dBody').innerHTML, events: events.length };
+    """)
+    assert "Ann" in seen["list"] and "Ben" in seen["list"]
+    assert "Second" in seen["results"] and "First" not in seen["results"]
+    assert "Rater of B" in seen["details"] and "Rater of A" not in seen["details"]
+    assert seen["events"] == 2
+
+
+def test_a_rating_is_saved_to_the_event_its_form_was_opened_for(tmp_path):
+    seen = run_js(tmp_path, "app.js", SLOW_API + RATING_FORM.replace("openModal = () => {};", "") + """
+        const messages = [];
+        toast = (text, type) => messages.push([text, type]);
+        let open = true;
+        qs('#studentModal').classList.contains = () => open;
+        currentEvent = events[0];
+        openStudentModal(5); // the criteria of the event are still on the way
+        await answer('/events/1/criteria', [{ id: 10, name: 'First', max_score: 10 }]);
+        await answer('/events/1/participants', [person(5, 'Ann')]);
+        await answer('/students/5/evaluations?event_id=1', []);
+        choose(10, '7');
+        // Meanwhile an answer about the events made another one current.
+        currentEvent = events[1];
+        criteria = [{ id: 20, name: 'Second', max_score: 10 }];
+        submitEvaluation();
+        const saved = waiting.find(request => request.options?.body);
+        // The next person is open when the first answer comes back: it is no error of that form.
+        openStudentModal(6);
+        await refuse('/students/5/evaluate', 'refused');
+        const other = qs('#mAddStatus').textContent;
+        return { path: saved?.path, body: saved?.options.body, messages, other };
+    """)
+    assert seen["path"] == "/api/students/5/evaluate"
+    assert seen["body"] == {"event_id": 1, "comment": "", "scores": [{"criterion_id": 10, "score": 7}]}
+    assert seen["messages"] == [["refused", "error"]]
+    assert seen["other"] == ""
+
+
+def test_leaving_an_event_shows_the_people_of_the_next_one(tmp_path):
+    seen = run_js(tmp_path, "app.js", SLOW_API + """
+        qs('#tab-results').style.display = 'none';
+        currentEvent = events[0];
+        criteria = [{ id: 10, name: 'First', max_score: 10 }];
+        qs('#studentsBody').innerHTML = 'Ann';
+        leaveEvent(1);
+        await answer('/events/1/leave', {});
+        await answer('/api/events?', events.map(e => ({ ...e, is_joined: e.id === 2 })));
+        const between = [criteria.length, qs('#studentsBody').innerHTML];
+        await answer('/events/2/criteria', [{ id: 20, name: 'Second', max_score: 10 }]);
+        await answer('/events/2/participants', [person(6, 'Ben')]);
+        return { between, criteria: criteria.map(c => c.id), list: qs('#studentsBody').innerHTML };
+    """)
+    assert seen["between"] == [0, ""]
+    assert seen["criteria"] == [20]
+    assert "Ben" in seen["list"] and "Ann" not in seen["list"]
+
+
+def test_a_late_answer_does_not_close_the_join_dialog_of_another_event(tmp_path):
+    closed = run_js(tmp_path, "app.js", SLOW_API + """
+        const closed = [];
+        closeModal = (id) => closed.push(id);
+        qs('#joinCode').focus = () => {};
+        const submit = { preventDefault() {} };
+        openJoinModal(events[0]);
+        submitJoinCode(submit);
+        openJoinModal(events[1]);
+        await answer('/events/1/join', {});
+        const late = closed.length;
+        submitJoinCode(submit);
+        await answer('/events/2/join', {});
+        return [late, closed];
+    """)
+    assert closed == [0, ["joinModal"]]
+
+
+def test_a_late_answer_does_not_replace_the_event_chosen_in_the_admin_panel(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        const waiting = [];
+        adminReq = (path) => new Promise(resolve => waiting.push({ path, resolve }));
+        const answer = async (part, data) => {
+          const i = waiting.findIndex(request => request.path.includes(part));
+          waiting.splice(i, 1)[0].resolve(data);
+          for (let turn = 0; turn < 20; turn += 1) await null; // lets the page work with it
+        };
+        const criterion = (name) => [{ id: 1, name, max_score: 10, active: true }];
+        const rating = (name) => [{ id: 1, target_name: name, rater_full_name: 'R', scores: [], created_at: '2030-01-01T00:00:00' }];
+        const both = (load) => { currentEventId = 1; load(); currentEventId = 2; load(); };
+        both(loadCriteria);
+        await answer('event_id=2', criterion('Second'));
+        await answer('event_id=1', criterion('First'));
+        criteriaCache = { 1: [], 2: [] };
+        both(loadEvals);
+        await answer('event_id=2', rating('Second'));
+        await answer('event_id=1', rating('First'));
+        qs('#userQ').value = 'first';
+        loadUsers();
+        qs('#userQ').value = 'second';
+        loadUsers();
+        const user = (full_name) => ({ total: 1, items: [{ id: 1, full_name, group: 'G', nickname: 'n' }] });
+        await answer('q=second', user('Second'));
+        await answer('q=first', user('First'));
+        return ['critBody', 'evalsBody', 'usersBody'].map(id => /First/.test(qs(`#${id}`).innerHTML) ? 'First' : /Second/.test(qs(`#${id}`).innerHTML) ? 'Second' : 'none');
+    """)
+    assert seen == ["Second", "Second", "Second"]
+
+
 def test_a_score_above_a_lowered_maximum_is_not_sent_unless_it_is_changed(tmp_path):
     seen = run_js(tmp_path, "app.js", RATING_FORM + """
         const out = {};
