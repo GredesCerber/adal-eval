@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import time
 
 from conftest import ADMIN, PASSWORD
@@ -128,3 +129,21 @@ def test_validation_errors_do_not_echo_the_password(client):
     r = client.post("/api/auth/register", json=body)
     assert r.status_code == 422
     assert "s3cr3" not in r.text
+
+
+def test_admin_password_may_use_any_alphabet(client, monkeypatch):
+    from backend.config import settings
+
+    password = "\u043f\u0430\u0440\u043e\u043b\u044c-1"
+    monkeypatch.setattr(settings, "admin_password", password)
+
+    def sign_in(raw: bytes) -> int:
+        header = "Basic " + base64.b64encode(raw).decode()
+        return client.get("/api/admin/users", headers={"Authorization": header}).status_code
+
+    assert sign_in(f"{ADMIN[0]}:{password}".encode("utf-8")) == 200
+    # Another password, another encoding and a value without the separator are refused.
+    assert sign_in(f"{ADMIN[0]}:{password}x".encode("utf-8")) == 401
+    assert sign_in(f"{ADMIN[0]}:{password}".encode("cp1251")) == 401
+    assert sign_in(b"no-separator") == 401
+    assert client.get("/api/admin/users", headers={"Authorization": "Basic %%%"}).status_code == 401

@@ -195,7 +195,7 @@
  },
  "admin.confirmDeleteEvent": "Удалить событие? Все его критерии и оценки тоже будут удалены.",
  "admin.confirmDeleteCriterion": "Удалить критерий?",
- "admin.confirmDeleteUser": "Удалить пользователя?",
+ "admin.confirmDeleteUser": "Удалить пользователя? Все оценки, которые он поставил и получил, тоже будут удалены.",
  "admin.confirmDeleteRating": "Удалить оценку?",
  "admin.confirmPurge": "Удалить ВСЕ оценки этого события? Это действие необратимо.",
  "admin.purged": "Все оценки удалены",

@@ -290,8 +290,6 @@ def admin_list_evaluations(
     event_id: Optional[int] = None,
     target_id: Optional[int] = None,
     rater_id: Optional[int] = None,
-    criterion_id: Optional[int] = None,
-    anomaly_only: bool = False,
     limit: int = 300,
     offset: int = 0,
 ):

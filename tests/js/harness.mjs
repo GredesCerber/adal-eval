@@ -39,7 +39,7 @@ const sandbox = {
     createElement: element, addEventListener() {},
   },
   URL: { createObjectURL: () => 'blob:test', revokeObjectURL() {} },
-  URLSearchParams, Intl, setTimeout: () => 0, clearTimeout() {}, console,
+  URLSearchParams, Intl, btoa, TextEncoder, setTimeout: () => 0, clearTimeout() {}, console,
   confirm: () => true, prompt: () => null,
   fetch: async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => [] }),
 };

@@ -1,6 +1,7 @@
 """Checks for the browser scripts, run in Node with a stubbed DOM."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -303,3 +304,18 @@ def test_the_report_groups_the_spellings_of_one_name(tmp_path):
     assert seen["report"] == ["1 guest speaker — 7.0 70.0% 2", "2 Another Guest — 5.0 50.0% 1"]
     assert seen["csv"] == 2
     assert seen["details"] == 2
+
+
+def test_admin_credentials_in_any_alphabet_are_sent_as_utf8(tmp_path):
+    sent = run_js(tmp_path, "admin.js", "return [b64('admin', '\u043f\u0430\u0440\u043e\u043b\u044c-1'), b64('admin', 'plain-1')];")
+    assert [base64.b64decode(value).decode("utf-8") for value in sent] == ["admin:\u043f\u0430\u0440\u043e\u043b\u044c-1", "admin:plain-1"]
+
+
+def test_deleting_a_user_warns_about_the_ratings(tmp_path):
+    asked = run_js(tmp_path, "admin.js", """
+        const asked = [];
+        confirm = (text) => { asked.push(text); return false; };
+        await deleteUser(5);
+        return asked;
+    """)
+    assert len(asked) == 1 and "ratings" in asked[0]

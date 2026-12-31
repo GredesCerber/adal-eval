@@ -5,6 +5,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Body, Depends, Request
 from sqlalchemy import func
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from ..audit import write_audit
@@ -130,7 +131,11 @@ def join_event(
 
     participant = EventParticipant(event_id=event_id, user_id=current.id)
     db.add(participant)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:  # a second click got here first
+        db.rollback()
+        raise fail("already_joined")
     
     return {"ok": True, "message": "Вы успешно прикреплены к событию"}
 
@@ -172,8 +177,9 @@ def get_event_participants(
     if not db.query(EventParticipant.id).filter_by(event_id=event_id, user_id=current.id).first():
         raise fail("join_first")
     
-    participants = db.query(EventParticipant).filter(
-        EventParticipant.event_id == event_id
+    # A disabled account cannot be rated, so students do not see it.
+    participants = db.query(EventParticipant).join(EventParticipant.user).filter(
+        EventParticipant.event_id == event_id, User.is_active.is_(True)
     ).all()
     
     return [

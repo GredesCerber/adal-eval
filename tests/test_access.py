@@ -110,3 +110,11 @@ def test_rating_without_an_event_does_not_reveal_strangers(client, api, room, st
     assert refused.json()["code"] == "student_not_found"
     assert not any(reads(client, stranger, room["bob"]))
     assert rate(room["alice"], room["bob"]["id"]).status_code == 200
+
+
+def test_disabled_accounts_are_not_offered_for_rating(client, api, room):
+    api.admin("PATCH", f"/api/admin/users/{room['bob']['id']}", json={"is_active": False})
+    listed = participants(client, room["alice"], room["event"]).json()
+    assert [p["nickname"] for p in listed] == ["alice"]
+    listed = api.admin("GET", f"/api/admin/events/{room['event']['id']}/participants").json()
+    assert len(listed) == 2  # the administrator still sees everyone

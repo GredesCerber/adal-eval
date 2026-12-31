@@ -10,7 +10,8 @@ const BASIC_KEY = 'sep.admin.basic';
 function setBasic(b64) { sessionStorage.setItem(BASIC_KEY, b64); }
 function getBasic() { return sessionStorage.getItem(BASIC_KEY) || ''; }
 function clearBasic() { sessionStorage.removeItem(BASIC_KEY); }
-function b64(user, pass) { return btoa(`${user}:${pass}`); }
+// btoa takes one byte per character, so other alphabets go in as UTF-8 bytes.
+function b64(user, pass) { return btoa(String.fromCharCode(...new TextEncoder().encode(`${user}:${pass}`))); }
 
 async function adminReq(path, opts = {}) {
   return api(path, { ...opts, auth: 'admin', basic: getBasic() });

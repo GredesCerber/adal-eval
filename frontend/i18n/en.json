@@ -183,7 +183,7 @@
  },
  "admin.confirmDeleteEvent": "Delete the event? Its criteria and ratings will be deleted too.",
  "admin.confirmDeleteCriterion": "Delete the criterion?",
- "admin.confirmDeleteUser": "Delete the user?",
+ "admin.confirmDeleteUser": "Delete the user? All ratings they gave and received will be deleted too.",
  "admin.confirmDeleteRating": "Delete the rating?",
  "admin.confirmPurge": "Delete ALL ratings of this event? This cannot be undone.",
  "admin.purged": "All ratings deleted",

@@ -5,8 +5,10 @@ import io
 
 import pytest
 from openpyxl import load_workbook
+from sqlalchemy import event as sa_event, insert
 
-from backend.models import AuditLog
+from backend.database import SessionLocal, engine
+from backend.models import AuditLog, EventParticipant
 
 ALPHABET = set("ABCDEFGHJKMNPQRSTUVWXYZ23456789")
 CODE = "TRAM47"
@@ -118,3 +120,21 @@ def test_the_code_never_reaches_students_exports_or_the_audit_log(client, api, c
     assert not [text for text in seen if "KEEP99" in text or "NOPE22" in text or CODE in text]
     flags = client.get("/api/events", headers=closed["outsider"]["headers"]).json()
     assert [e["needs_code"] for e in flags] == [True]
+
+
+def test_two_joins_at_once_answer_already_joined(client, api, db):
+    event = api.event()
+    alice = api.register("alice")
+
+    def join_first(session, *_):
+        # The other request commits between this one's check and its insert.
+        with engine.begin() as connection:
+            connection.execute(insert(EventParticipant).values(event_id=event["id"], user_id=alice["id"]))
+
+    sa_event.listen(SessionLocal, "before_flush", join_first)
+    try:
+        r = join(client, alice, event["id"])
+    finally:
+        sa_event.remove(SessionLocal, "before_flush", join_first)
+    assert (r.status_code, r.json()["code"]) == (400, "already_joined")
+    assert db.query(EventParticipant).filter_by(event_id=event["id"], user_id=alice["id"]).count() == 1

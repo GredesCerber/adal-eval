@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import secrets
+from base64 import b64decode
 from typing import Annotated, Optional
 
 from fastapi import Depends, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBasic, HTTPBasicCredentials, HTTPBearer
+from fastapi.security.utils import get_authorization_scheme_param
 from sqlalchemy.orm import Session
 
 from .config import settings
@@ -15,8 +17,22 @@ from .models import User
 from .security import decode_token, password_fingerprint
 
 
+class Utf8Basic(HTTPBasic):
+    """HTTPBasic reads the credentials as ASCII and so refuses a password in Cyrillic."""
+
+    async def __call__(self, request: Request) -> Optional[HTTPBasicCredentials]:
+        scheme, param = get_authorization_scheme_param(request.headers.get("Authorization"))
+        if scheme.lower() != "basic":
+            return None
+        try:
+            username, separator, password = b64decode(param).decode("utf-8").partition(":")
+        except ValueError:  # not base64 or not UTF-8
+            return None
+        return HTTPBasicCredentials(username=username, password=password) if separator else None
+
+
 bearer = HTTPBearer(auto_error=False)
-basic = HTTPBasic(auto_error=False)
+basic = Utf8Basic(auto_error=False, scheme_name="HTTPBasic")
 
 
 def get_current_user(
