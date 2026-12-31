@@ -557,7 +557,8 @@ def _report_rows(evaluations: list[Evaluation], criteria: list[Criterion]) -> li
             "average": total(means[c.id] for c in counted) / maximum if maximum > 0 else None,
             "raters": len(person["raters"]),
         })
-    rows.sort(key=lambda row: -1 if row["average"] is None else row["average"], reverse=True)
+    # The page sorts by the percentage, and the multiplication can round two close averages together.
+    rows.sort(key=lambda row: -1 if row["average"] is None else row["average"] * 100, reverse=True)
     return rows
 
 

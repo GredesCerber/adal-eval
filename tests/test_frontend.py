@@ -312,7 +312,13 @@ def test_the_report_groups_the_spellings_of_one_name(tmp_path):
     assert seen["details"] == 2
 
 
-def test_the_exported_report_keeps_the_order_of_the_page_on_equal_averages(tmp_path, api):
+@pytest.mark.parametrize("lower, higher, order", [
+    # Both sets add up to 67 of 90, but dividing by three leaves the second one a hair higher.
+    (((6, 6, 6), (6, 6, 7), (10, 10, 10)), ((6, 6, 6), (6, 7, 7), (9, 10, 10)), ["Second", "Guest", "First", "Third"]),
+    # Both add up to 9 of 90; here the hair is gone once the averages are percentages, as the page sorts them.
+    (((1, 1, 1), (2, 1, 1), (1, 1, 0)), ((0, 0, 0), (0, 0, 0), (3, 3, 3)), ["First", "Second", "Third", "Guest"]),
+])
+def test_the_exported_report_keeps_the_order_of_the_page_on_equal_averages(tmp_path, api, lower, higher, order):
     event = api.event(criteria=("Idea", "Quality", "Teamwork"))
     raters = [api.register(name) for name in ("ann", "ben", "cat")]
     first, second, third = (api.register(name, name.title()) for name in ("first", "second", "third"))
@@ -325,8 +331,6 @@ def test_the_exported_report_keeps_the_order_of_the_page_on_equal_averages(tmp_p
                 r = (api.evaluate_name if isinstance(target, str) else api.evaluate)(rater, target, one, row[i])
                 assert r.status_code == 200, r.text
 
-    # Both sets add up to 67 of 90, but dividing by three leaves the second one a hair higher.
-    lower, higher = ((6, 6, 6), (6, 6, 7), (10, 10, 10)), ((6, 6, 6), (6, 7, 7), (9, 10, 10))
     rate(first, lower)
     rate(second, higher)
     rate("Guest", higher)
@@ -343,7 +347,7 @@ def test_the_exported_report_keeps_the_order_of_the_page_on_equal_averages(tmp_p
     """)
     r = api.admin("GET", "/api/admin/evaluations/export/table", params={"event_id": event["id"], "view": "report"})
     rows = load_workbook(io.BytesIO(r.content)).active.iter_rows(min_row=2, values_only=True)
-    assert [row[1] for row in rows] == page == ["Second", "Guest", "First", "Third"]
+    assert [row[1] for row in rows] == page == order
 
 
 def test_admin_credentials_in_any_alphabet_are_sent_as_utf8(tmp_path):
