@@ -254,6 +254,7 @@
  "error.not_a_participant": "Этот студент не участвует в событии",
  "error.target_name_required": "Укажите ФИО участника",
  "error.in_participant_list": "Этот участник есть в списке: оцените его из списка",
+ "error.participant_disabled": "Аккаунт этого участника отключён: оценить его нельзя",
  "error.criterion_exists": "Критерий с таким названием уже существует",
  "results.external": "без аккаунта",
  "admin.ratingsPublic": "Показывать, кто кого оценил, всем пользователям, а не только участникам",

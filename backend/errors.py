@@ -38,6 +38,7 @@ ERRORS: dict[str, tuple[int, str]] = {
     "not_a_participant": (400, "This student has not joined the event"),
     "target_name_required": (400, "Enter the participant's name"),
     "in_participant_list": (400, "This person is on the participant list: rate them from the list"),
+    "participant_disabled": (400, "This participant's account is disabled: they cannot be rated"),
     "criterion_exists": (400, "A criterion with this name already exists"),
     "join_code_required": (400, "Enter the join code of this event"),
     "join_code_wrong": (400, "Wrong join code"),

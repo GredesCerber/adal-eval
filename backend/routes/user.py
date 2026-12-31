@@ -612,12 +612,14 @@ def create_event_evaluation(
     if target_name_normalized and normalize_full_name(current.full_name) == target_name_normalized:
         raise fail("self_rating")
 
-    registered = db.query(User.full_name).join(EventParticipant, EventParticipant.user_id == User.id)
-    if any(
-        normalize_full_name(full_name) == target_name_normalized
-        for (full_name,) in registered.filter(EventParticipant.event_id == event_id)
-    ):
-        raise fail("in_participant_list")
+    registered = db.query(User.full_name, User.is_active).join(EventParticipant, EventParticipant.user_id == User.id)
+    namesakes = [
+        is_active for full_name, is_active in registered.filter(EventParticipant.event_id == event_id)
+        if normalize_full_name(full_name) == target_name_normalized
+    ]
+    if namesakes:
+        # The list that students see leaves out disabled accounts.
+        raise fail("in_participant_list" if any(namesakes) else "participant_disabled")
 
     # Ищем существующую оценку для этого участника от этого оценщика в этом событии
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
