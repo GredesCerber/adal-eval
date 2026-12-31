@@ -11,8 +11,8 @@ PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #
 PR #13 is merged: fixes for issues #8 and #10, switched-off criteria in the admin report (#9) and most of #12.
 
 In a draft PR, waiting for the owner's review: the rest of issues #9, #11 and #12. `python -m pytest` passes; the pages were not opened in a browser.
-- #11: the "Excel" button downloads an `.xlsx` that the server builds (`GET /api/admin/evaluations/export/table`): numeric cells, dates in UTC, headers in the interface language. `_report_rows` in `backend/routes/admin.py` repeats the calculation of `renderEvalsReport` in `frontend/js/admin.js`: change both together.
-- #12: the maximum of a criterion cannot go below a score that was already given. The question before deleting a criterion mentions its scores.
+- #11: the "Excel" button downloads an `.xlsx` that the server builds (`GET /api/admin/evaluations/export/table`): numeric cells, dates in UTC, headers in the interface language. `_report_rows` in `backend/routes/admin.py` repeats the calculation of `renderEvalsReport` in `frontend/js/admin.js`: change both together, also the order on equal averages (`tests/test_frontend.py` compares the two).
+- #12: the maximum of a criterion cannot go below a score that was already given; score rows left without a rating do not count. The question before deleting a criterion mentions its scores.
 - #9: the README explains how the two tables treat skipped criteria; the calculation is unchanged.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
