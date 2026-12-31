@@ -319,3 +319,91 @@ def test_deleting_a_user_warns_about_the_ratings(tmp_path):
         return asked;
     """)
     assert len(asked) == 1 and "ratings" in asked[0]
+
+
+# Opens the rating dialog on inputs built from its real HTML; "choose" picks or types a value.
+RATING_FORM = """
+    let inputs = [];
+    Object.defineProperty(qs('#mForm'), 'innerHTML', { set(html) {
+      inputs = [...html.matchAll(/<input ([^>]*)>/g)].map(([, text]) => {
+        const attribute = (name) => text.match(new RegExp(`(?:^| )${name}="([^"]*)"`))?.[1];
+        return { type: attribute('type'), value: attribute('value') ?? '', checked: / checked( |$)/.test(text),
+                 dataset: { cid: attribute('data-cid'), max: attribute('data-max') }, validity: { badInput: false } };
+      });
+    } });
+    qsa = (selector) => selector === '#mForm input[data-cid]' ? inputs : [];
+    const choose = (cid, value) => inputs.filter(i => +i.dataset.cid === cid).forEach(i => {
+      if (i.type === 'radio') i.checked = i.value === value; else i.value = value;
+    });
+    const openForm = async (list, scores) => {
+      me = { id: 1 };
+      currentEvent = { id: 1 };
+      criteria = list.map(([id, max_score]) => ({ id, name: `C${id}`, max_score }));
+      openModal = () => {};
+      const mine = { rater_id: 1, rater_full_name: 'Me', comment: '', created_at: '2030-01-01T00:00:00',
+        scores: Object.entries(scores).map(([criterion_id, score]) => ({ criterion_id: +criterion_id, score })) };
+      api = async (path) => path.includes('participants') ? [{ user_id: 2, full_name: 'Other' }] : mine.scores.length ? [mine] : [];
+      await openStudentModal(2);
+    };
+    const sent = () => {
+      try { return Object.fromEntries(collectScores().map(s => [s.criterion_id, s.score])); } catch (e) { return e.message; }
+    };
+"""
+
+
+def test_not_rated_is_sent_as_null_only_for_an_earlier_score(tmp_path):
+    seen = run_js(tmp_path, "app.js", RATING_FORM + """
+        const out = {};
+        await openForm([[1, 10], [2, 10], [3, 50], [4, 50]], { 1: 8, 2: 7, 3: 40, 4: 30 });
+        out.unchanged = sent();
+        choose(1, '');
+        choose(3, '');
+        out.taken_back = sent();
+        choose(2, '');
+        choose(4, '');
+        out.nothing_left = sent();
+        // No earlier rating, for example one made by name before this person joined.
+        await openForm([[1, 10], [2, 10], [3, 50]], {});
+        choose(2, '9');
+        out.first_rating = sent();
+        return out;
+    """)
+    assert seen == {
+        "unchanged": {"1": 8, "2": 7, "3": 40, "4": 30},
+        "taken_back": {"1": None, "2": 7, "3": None, "4": 30},
+        "nothing_left": "Enter at least one score",
+        "first_rating": {"2": 9},
+    }
+
+
+def test_a_score_above_a_lowered_maximum_is_not_sent_unless_it_is_changed(tmp_path):
+    seen = run_js(tmp_path, "app.js", RATING_FORM + """
+        const out = {};
+        await openForm([[1, 5], [2, 10]], { 1: 8, 2: 7 });
+        out.opened = sent();
+        // Changing the language redraws the form and must not choose "Not rated" either.
+        for (const id of ['studentModal', 'detailModal', 'confirmModal', 'joinModal']) {
+          qs(`#${id}`).classList.contains = () => id === 'studentModal';
+        }
+        loadEvents = loadStudents = async () => {};
+        qs('#tab-results').style.display = 'none';
+        const old = inputs;
+        await redraw();
+        if (inputs === old) throw new Error('the form was not redrawn');
+        out.redrawn = sent();
+        choose(1, '');
+        out.not_rated = sent();
+        return out;
+    """)
+    assert seen == {"opened": {"2": 7}, "redrawn": {"2": 7}, "not_rated": {"1": None, "2": 7}}
+
+
+def test_an_unreadable_number_is_an_error_and_not_an_emptied_field(tmp_path):
+    message = run_js(tmp_path, "app.js", RATING_FORM + """
+        await openForm([[1, 10], [2, 50]], { 1: 8, 2: 40 });
+        const field = inputs.find(i => i.type === 'number');
+        field.value = '';  // what a browser reports for "4-"
+        field.validity.badInput = true;
+        return sent();
+    """)
+    assert message == "A score must be a whole number"

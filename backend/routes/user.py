@@ -57,13 +57,13 @@ def _require_rater(db: Session, event_id: int, rater: User) -> None:
 
 
 def _check_scores(payload: CreateEvaluationRequest, active_criteria: dict[int, Criterion]) -> None:
-    if not payload.scores:
+    if all(item.score is None for item in payload.scores):
         raise fail("no_scores")
     for item in payload.scores:
         crit = active_criteria.get(item.criterion_id)
         if not crit:
             raise fail("criterion_unavailable")
-        if item.score > int(crit.max_score):
+        if item.score is not None and item.score > int(crit.max_score):
             raise fail("score_too_high", criterion=crit.name, max=int(crit.max_score))
 
 
@@ -548,6 +548,10 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
         crit = active_criteria.get(cid)
         if not crit:
             continue
+        if item.score is None:  # "Not rated"; a criterion that is not in the request keeps its score
+            if cid in existing_scores:
+                db.delete(existing_scores[cid])
+            continue
 
         max_int = int(float(crit.max_score))
         val = int(item.score)
@@ -561,12 +565,6 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
             db.add(existing_scores[cid])
         else:
             db.add(EvaluationScore(evaluation_id=eval_row.id, criterion_id=cid, score=float(val)))
-
-    # The form sends every rated criterion, so one that is left out was set to "Not rated".
-    # Scores of switched-off criteria are not in the form and stay.
-    for cid, score in existing_scores.items():
-        if cid in active_criteria and cid not in seen:
-            db.delete(score)
 
     db.commit()
     return {"id": eval_row.id, "updated": bool(existing)}
@@ -660,6 +658,10 @@ def create_event_evaluation(
         seen.add(cid)
         crit = active_criteria.get(cid)
         if not crit:
+            continue
+        if item.score is None:  # "Not rated"; a criterion that is not in the request keeps its score
+            if cid in existing_scores:
+                db.delete(existing_scores[cid])
             continue
 
         max_int = int(float(crit.max_score))
