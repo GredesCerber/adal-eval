@@ -471,18 +471,26 @@ function renderRatings(evals) {
 }
 
 function collectScores() {
+  // Null removes a score, so it is sent only where the form opened with one and now says "Not rated".
+  const mine = dialogEvals?.find(e => e.rater_id === me?.id);
+  const saved = new Set((mine?.scores || []).map(s => s.criterion_id));
   const scores = [];
   qsa('#mForm input[data-cid]').forEach(input => {
     if (input.type === 'radio' && !input.checked) return;
     const value = input.value.trim();
-    if (!value) return;
+    const criterionId = +input.dataset.cid;
+    if (input.validity?.badInput) throw new Error(t('error.score_not_integer')); // its value reads as empty
+    if (!value) {
+      if (saved.has(criterionId)) scores.push({ criterion_id: criterionId, score: null });
+      return;
+    }
     const n = Number(value);
     const max = +input.dataset.max;
     if (!Number.isInteger(n)) throw new Error(t('error.score_not_integer'));
     if (n < 0 || n > max) throw new Error(t('error.score_range', { max }));
-    scores.push({ criterion_id: +input.dataset.cid, score: n });
+    scores.push({ criterion_id: criterionId, score: n });
   });
-  if (!scores.length) throw new Error(t('error.no_scores'));
+  if (scores.every(s => s.score === null)) throw new Error(t('error.no_scores'));
   return scores;
 }
 
@@ -697,9 +705,9 @@ async function redraw() {
         .map(input => [input.dataset.cid, input.value]));
       qs('#mForm').innerHTML = buildScoreInputs();
       qsa('#mForm input[data-cid]').forEach(input => {
-        const value = typed[input.dataset.cid] ?? '';
+        const value = typed[input.dataset.cid];
         if (input.type === 'radio') input.checked = value === input.value;
-        else input.value = value;
+        else input.value = value ?? '';
       });
       qs('#mSubmit').textContent = t(dialogEvals.some(e => e.rater_id === me?.id) ? 'eval.update' : 'eval.submit');
       setStatus(qs('#mAddStatus'), '');

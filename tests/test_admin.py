@@ -150,3 +150,8 @@ def test_control_characters_do_not_break_the_exports(client, api, room):
     assert r.status_code == 200
     assert export_rows(api, "xlsx")[0][0] == "GuestSpeaker"
     assert client.get("/api/results/export/xlsx", headers=room["alice"]["headers"]).status_code == 200
+
+
+def test_the_rating_list_declares_only_the_filters_it_applies(client):
+    parameters = client.get("/openapi.json").json()["paths"]["/api/admin/evaluations"]["get"]["parameters"]
+    assert {p["name"] for p in parameters} == {"event_id", "target_id", "rater_id", "limit", "offset"}

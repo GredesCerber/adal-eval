@@ -57,13 +57,13 @@ def _require_rater(db: Session, event_id: int, rater: User) -> None:
 
 
 def _check_scores(payload: CreateEvaluationRequest, active_criteria: dict[int, Criterion]) -> None:
-    if not payload.scores:
+    if all(item.score is None for item in payload.scores):
         raise fail("no_scores")
     for item in payload.scores:
         crit = active_criteria.get(item.criterion_id)
         if not crit:
             raise fail("criterion_unavailable")
-        if item.score > int(crit.max_score):
+        if item.score is not None and item.score > int(crit.max_score):
             raise fail("score_too_high", criterion=crit.name, max=int(crit.max_score))
 
 
@@ -548,6 +548,10 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
         crit = active_criteria.get(cid)
         if not crit:
             continue
+        if item.score is None:  # "Not rated"; a criterion that is not in the request keeps its score
+            if cid in existing_scores:
+                db.delete(existing_scores[cid])
+            continue
 
         max_int = int(float(crit.max_score))
         val = int(item.score)
@@ -608,12 +612,14 @@ def create_event_evaluation(
     if target_name_normalized and normalize_full_name(current.full_name) == target_name_normalized:
         raise fail("self_rating")
 
-    registered = db.query(User.full_name).join(EventParticipant, EventParticipant.user_id == User.id)
-    if any(
-        normalize_full_name(full_name) == target_name_normalized
-        for (full_name,) in registered.filter(EventParticipant.event_id == event_id)
-    ):
-        raise fail("in_participant_list")
+    registered = db.query(User.full_name, User.is_active).join(EventParticipant, EventParticipant.user_id == User.id)
+    namesakes = [
+        is_active for full_name, is_active in registered.filter(EventParticipant.event_id == event_id)
+        if normalize_full_name(full_name) == target_name_normalized
+    ]
+    if namesakes:
+        # The list that students see leaves out disabled accounts.
+        raise fail("in_participant_list" if any(namesakes) else "participant_disabled")
 
     # Ищем существующую оценку для этого участника от этого оценщика в этом событии
     existing_q = db.query(Evaluation).options(joinedload(Evaluation.scores)).filter(
@@ -654,6 +660,10 @@ def create_event_evaluation(
         seen.add(cid)
         crit = active_criteria.get(cid)
         if not crit:
+            continue
+        if item.score is None:  # "Not rated"; a criterion that is not in the request keeps its score
+            if cid in existing_scores:
+                db.delete(existing_scores[cid])
             continue
 
         max_int = int(float(crit.max_score))

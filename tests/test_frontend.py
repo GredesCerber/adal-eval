@@ -1,6 +1,7 @@
 """Checks for the browser scripts, run in Node with a stubbed DOM."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shutil
@@ -252,3 +253,157 @@ def test_opening_a_dialog_clears_finished_messages_that_would_cover_its_buttons(
         return shown;
     """)
     assert left == ["error"]
+
+
+def test_the_report_average_leaves_out_switched_off_criteria(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        currentEventId = 1;
+        evalsViewMode = 'report';
+        const criteria = [{ id: 1, name: 'Quality', max_score: 10, active: true },
+                          { id: 2, name: 'Old', max_score: 10, active: false }];
+        const rating = (id, name, scores) => ({ id, target_user_id: id, target_full_name: name, target_group: 'G', rater_user_id: 9,
+          scores: Object.entries(scores).map(([criterion_id, score]) => ({ criterion_id: +criterion_id, score })) });
+        const ratings = [rating(1, 'First', { 1: 6, 2: 10 }), rating(2, 'Second', { 1: 8, 2: 1 }), rating(3, 'Third', { 2: 10 })];
+        adminReq = async (path) => path.includes('criteria') ? criteria : ratings;
+        await loadEvals();
+        await exportExcel();
+        const rows = qs('#evalsBody').innerHTML.split('</tr>').slice(0, 3)
+          .map(row => row.replace(/<[^>]*>/g, ' ').trim().split(/\\s+/));
+        return { rows, csv: blobs[0] };
+    """)
+    # number, name, group, both criteria, average, raters
+    assert seen["rows"] == [
+        ["1", "Second", "G", "8.0", "1.0", "80.0%", "1"],
+        ["2", "First", "G", "6.0", "10.0", "60.0%", "1"],
+        ["3", "Third", "G", "—", "10.0", "—", "1"],
+    ]
+    for line in ('"First";"G";"6.0";"10.0";"60.0%"', '"Second";"G";"8.0";"1.0";"80.0%"', '"Third";"G";"";"10.0";""'):
+        assert line in seen["csv"], line
+
+
+def test_the_report_groups_the_spellings_of_one_name(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        currentEventId = 1;
+        evalsViewMode = 'report';
+        const rating = (id, name, normalized, score) => ({ id, target_user_id: null, target_name: name,
+          target_name_normalized: normalized, rater_user_id: id, rater_full_name: `Rater ${id}`,
+          created_at: '2030-01-01T00:00:00', scores: [{ criterion_id: 1, score }] });
+        const ratings = [rating(1, 'guest  speaker', 'guest speaker', 6), rating(2, 'Guest Speaker', 'guest speaker', 8),
+                         rating(3, 'Another Guest', 'another guest', 5)];
+        adminReq = async (path) => path.includes('criteria') ? [{ id: 1, name: 'Quality', max_score: 10, active: true }] : ratings;
+        const rows = () => qs('#evalsBody').innerHTML.split('</tr>').slice(0, -1).map(row => row.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim());
+        await loadEvals();
+        const report = rows();
+        await exportExcel();
+        // "Details" of the row searches for its name in the list of single ratings.
+        evalsViewMode = 'detail';
+        qs('#evalQ').value = 'guest  speaker';
+        await loadEvals();
+        return { report, csv: blobs[0].split('\\n').length - 1, details: rows().length };
+    """)
+    assert seen["report"] == ["1 guest speaker — 7.0 70.0% 2", "2 Another Guest — 5.0 50.0% 1"]
+    assert seen["csv"] == 2
+    assert seen["details"] == 2
+
+
+def test_admin_credentials_in_any_alphabet_are_sent_as_utf8(tmp_path):
+    sent = run_js(tmp_path, "admin.js", "return [b64('admin', '\u043f\u0430\u0440\u043e\u043b\u044c-1'), b64('admin', 'plain-1')];")
+    assert [base64.b64decode(value).decode("utf-8") for value in sent] == ["admin:\u043f\u0430\u0440\u043e\u043b\u044c-1", "admin:plain-1"]
+
+
+def test_deleting_a_user_warns_about_the_ratings(tmp_path):
+    asked = run_js(tmp_path, "admin.js", """
+        const asked = [];
+        confirm = (text) => { asked.push(text); return false; };
+        await deleteUser(5);
+        return asked;
+    """)
+    assert len(asked) == 1 and "ratings" in asked[0]
+
+
+# Opens the rating dialog on inputs built from its real HTML; "choose" picks or types a value.
+RATING_FORM = """
+    let inputs = [];
+    Object.defineProperty(qs('#mForm'), 'innerHTML', { set(html) {
+      inputs = [...html.matchAll(/<input ([^>]*)>/g)].map(([, text]) => {
+        const attribute = (name) => text.match(new RegExp(`(?:^| )${name}="([^"]*)"`))?.[1];
+        return { type: attribute('type'), value: attribute('value') ?? '', checked: / checked( |$)/.test(text),
+                 dataset: { cid: attribute('data-cid'), max: attribute('data-max') }, validity: { badInput: false } };
+      });
+    } });
+    qsa = (selector) => selector === '#mForm input[data-cid]' ? inputs : [];
+    const choose = (cid, value) => inputs.filter(i => +i.dataset.cid === cid).forEach(i => {
+      if (i.type === 'radio') i.checked = i.value === value; else i.value = value;
+    });
+    const openForm = async (list, scores) => {
+      me = { id: 1 };
+      currentEvent = { id: 1 };
+      criteria = list.map(([id, max_score]) => ({ id, name: `C${id}`, max_score }));
+      openModal = () => {};
+      const mine = { rater_id: 1, rater_full_name: 'Me', comment: '', created_at: '2030-01-01T00:00:00',
+        scores: Object.entries(scores).map(([criterion_id, score]) => ({ criterion_id: +criterion_id, score })) };
+      api = async (path) => path.includes('participants') ? [{ user_id: 2, full_name: 'Other' }] : mine.scores.length ? [mine] : [];
+      await openStudentModal(2);
+    };
+    const sent = () => {
+      try { return Object.fromEntries(collectScores().map(s => [s.criterion_id, s.score])); } catch (e) { return e.message; }
+    };
+"""
+
+
+def test_not_rated_is_sent_as_null_only_for_an_earlier_score(tmp_path):
+    seen = run_js(tmp_path, "app.js", RATING_FORM + """
+        const out = {};
+        await openForm([[1, 10], [2, 10], [3, 50], [4, 50]], { 1: 8, 2: 7, 3: 40, 4: 30 });
+        out.unchanged = sent();
+        choose(1, '');
+        choose(3, '');
+        out.taken_back = sent();
+        choose(2, '');
+        choose(4, '');
+        out.nothing_left = sent();
+        // No earlier rating, for example one made by name before this person joined.
+        await openForm([[1, 10], [2, 10], [3, 50]], {});
+        choose(2, '9');
+        out.first_rating = sent();
+        return out;
+    """)
+    assert seen == {
+        "unchanged": {"1": 8, "2": 7, "3": 40, "4": 30},
+        "taken_back": {"1": None, "2": 7, "3": None, "4": 30},
+        "nothing_left": "Enter at least one score",
+        "first_rating": {"2": 9},
+    }
+
+
+def test_a_score_above_a_lowered_maximum_is_not_sent_unless_it_is_changed(tmp_path):
+    seen = run_js(tmp_path, "app.js", RATING_FORM + """
+        const out = {};
+        await openForm([[1, 5], [2, 10]], { 1: 8, 2: 7 });
+        out.opened = sent();
+        // Changing the language redraws the form and must not choose "Not rated" either.
+        for (const id of ['studentModal', 'detailModal', 'confirmModal', 'joinModal']) {
+          qs(`#${id}`).classList.contains = () => id === 'studentModal';
+        }
+        loadEvents = loadStudents = async () => {};
+        qs('#tab-results').style.display = 'none';
+        const old = inputs;
+        await redraw();
+        if (inputs === old) throw new Error('the form was not redrawn');
+        out.redrawn = sent();
+        choose(1, '');
+        out.not_rated = sent();
+        return out;
+    """)
+    assert seen == {"opened": {"2": 7}, "redrawn": {"2": 7}, "not_rated": {"1": None, "2": 7}}
+
+
+def test_an_unreadable_number_is_an_error_and_not_an_emptied_field(tmp_path):
+    message = run_js(tmp_path, "app.js", RATING_FORM + """
+        await openForm([[1, 10], [2, 50]], { 1: 8, 2: 40 });
+        const field = inputs.find(i => i.type === 'number');
+        field.value = '';  // what a browser reports for "4-"
+        field.validity.badInput = true;
+        return sent();
+    """)
+    assert message == "A score must be a whole number"

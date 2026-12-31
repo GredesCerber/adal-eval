@@ -110,3 +110,21 @@ def test_rating_without_an_event_does_not_reveal_strangers(client, api, room, st
     assert refused.json()["code"] == "student_not_found"
     assert not any(reads(client, stranger, room["bob"]))
     assert rate(room["alice"], room["bob"]["id"]).status_code == 200
+
+
+def test_disabled_accounts_are_not_offered_for_rating(client, api, room):
+    api.admin("PATCH", f"/api/admin/users/{room['bob']['id']}", json={"is_active": False})
+    listed = participants(client, room["alice"], room["event"]).json()
+    assert [p["nickname"] for p in listed] == ["alice"]
+    listed = api.admin("GET", f"/api/admin/events/{room['event']['id']}/participants").json()
+    assert len(listed) == 2  # the administrator still sees everyone
+
+
+def test_a_disabled_participant_typed_by_name_gets_a_fitting_answer(client, api, room):
+    assert api.evaluate_name(room["alice"], "Bob Example", room["event"]).json()["code"] == "in_participant_list"
+    api.admin("PATCH", f"/api/admin/users/{room['bob']['id']}", json={"is_active": False})
+    refused = api.evaluate_name(room["alice"], "bob  example", room["event"])
+    assert (refused.status_code, refused.json()["code"]) == (400, "participant_disabled")
+    # A namesake who can be rated is on the list.
+    api.join(room["event"], api.register("bob2", "Bob Example"))
+    assert api.evaluate_name(room["alice"], "Bob Example", room["event"]).json()["code"] == "in_participant_list"

@@ -160,7 +160,7 @@ class CriterionUpdate(BaseModel):
 
 class ScoreInput(BaseModel):
     criterion_id: int
-    score: int = Field(ge=0)
+    score: Optional[int] = Field(ge=0)  # null removes the earlier score
 
 
 class CreateEvaluationRequest(BaseModel):

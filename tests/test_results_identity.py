@@ -77,3 +77,11 @@ def test_a_legacy_row_without_a_stored_normalized_name_still_opens(client, api, 
     details = client.get("/api/results/detail", headers=room["alice"]["headers"],
                          params={"key": row["key"], "event_id": room["event"]["id"]}).json()
     assert len(details) == 1
+
+
+def test_the_admin_list_gives_one_key_for_the_spellings_of_a_name(api, room):
+    api.evaluate_name(room["alice"], "Guest Speaker", room["event"])
+    api.evaluate_name(room["bob"], "guest  speaker", room["event"])
+    api.evaluate(room["alice"], room["bob"], room["event"])
+    names = {(e["target_name"], e["target_name_normalized"]) for e in api.evaluations()}
+    assert names == {("Guest Speaker", "guest speaker"), ("guest  speaker", "guest speaker"), (None, None)}

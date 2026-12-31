@@ -10,7 +10,8 @@ const BASIC_KEY = 'sep.admin.basic';
 function setBasic(b64) { sessionStorage.setItem(BASIC_KEY, b64); }
 function getBasic() { return sessionStorage.getItem(BASIC_KEY) || ''; }
 function clearBasic() { sessionStorage.removeItem(BASIC_KEY); }
-function b64(user, pass) { return btoa(`${user}:${pass}`); }
+// btoa takes one byte per character, so other alphabets go in as UTF-8 bytes.
+function b64(user, pass) { return btoa(String.fromCharCode(...new TextEncoder().encode(`${user}:${pass}`))); }
 
 async function adminReq(path, opts = {}) {
   return api(path, { ...opts, auth: 'admin', basic: getBasic() });
@@ -648,6 +649,16 @@ async function deleteUser(id) {
 
 // ==================== ОЦЕНКИ ====================
 
+// One person in the report: an account, or a name typed for someone without one, in any spelling.
+function targetKey(e) {
+  return e.target_user_id || `name:${e.target_name_normalized ?? e.target_name ?? ''}`;
+}
+
+// Case and repeated spaces do not matter, as in normalize_full_name on the server.
+function normalizeName(text) {
+  return (text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 // Получение критериев с кэшированием
 async function getCachedCriteria(eventId) {
   if (!criteriaCache[eventId]) {
@@ -676,7 +687,7 @@ async function loadEvals() {
   status.textContent = '...';
   
   try {
-    const q = qs('#evalQ').value.trim().toLowerCase();
+    const q = normalizeName(qs('#evalQ').value);
     const groupFilter = qs('#evalGroup').value.trim().toLowerCase();
     const params = new URLSearchParams({ event_id: currentEventId, limit: ALL_ROWS });
     
@@ -692,7 +703,7 @@ async function loadEvals() {
       filtered = filtered.filter(e => {
         const targetName = e.target_full_name || e.target_name || '';
         const raterName = e.rater_full_name || '';
-        return targetName.toLowerCase().includes(q) || raterName.toLowerCase().includes(q);
+        return normalizeName(targetName).includes(q) || normalizeName(raterName).includes(q);
       });
     }
     if (groupFilter) {
@@ -767,7 +778,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   const byTarget = {};
   
   evals.forEach(e => {
-    const targetId = e.target_user_id || `name:${e.target_name || ''}`;
+    const targetId = targetKey(e);
     const targetName = e.target_full_name || e.target_name || t('admin.external');
     const targetGroup = e.target_group || '—';
     
@@ -796,7 +807,6 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   const report = Object.entries(byTarget).map(([id, data]) => {
     const avgScores = {};
     let totalSum = 0;
-    let totalCount = 0;
     let maxPossible = 0;
     
     eventCriteria.forEach(c => {
@@ -804,14 +814,14 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
       if (scores.length > 0) {
         const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
         avgScores[c.id] = avg;
+        if (!c.active) return; // shown, but not counted: the students' results leave it out too
         totalSum += avg;
-        totalCount++;
         maxPossible += c.max_score;
       }
     });
     
-    // Общая средняя оценка (в процентах от максимума)
-    const overallPercent = maxPossible > 0 ? (totalSum / maxPossible) * 100 : 0;
+    // Общая средняя оценка (в процентах от максимума); null, если нет баллов по активным критериям
+    const overallPercent = maxPossible > 0 ? (totalSum / maxPossible) * 100 : null;
     
     return {
       id,
@@ -825,7 +835,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   });
   
   // Сортируем по средней оценке (убывание)
-  report.sort((a, b) => b.overallPercent - a.overallPercent);
+  report.sort((a, b) => (b.overallPercent ?? -1) - (a.overallPercent ?? -1));
   
   // Определяем цвет по проценту
   function getScoreClass(percent) {
@@ -851,7 +861,9 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   `;
   
   qs('#evalsBody').innerHTML = report.map((r, idx) => {
-    const scoreClass = getScoreClass(r.overallPercent);
+    const percentCell = r.overallPercent === null
+      ? '<td class="muted">—</td>'
+      : `<td class="${getScoreClass(r.overallPercent)}"><strong>${formatNumber(r.overallPercent, 1)}%</strong></td>`;
     
     return `
       <tr>
@@ -865,7 +877,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
           const cellClass = getScoreClass(cellPercent);
           return `<td class="${cellClass}">${formatNumber(v, 1)}</td>`;
         }).join('')}
-        <td class="${scoreClass}"><strong>${formatNumber(r.overallPercent, 1)}%</strong></td>
+        ${percentCell}
         <td class="muted">${r.ratersCount}</td>
         <td>${iconButton('search', 'results.details', `data-details="${escapeHtml(r.id)}"`)}</td>
       </tr>
@@ -940,7 +952,7 @@ async function exportExcel() {
       // Экспорт в режиме отчёта (агрегированные данные)
       const byTarget = {};
       evals.forEach(e => {
-        const targetId = e.target_user_id || `name:${e.target_name || ''}`;
+        const targetId = targetKey(e);
         const targetName = e.target_full_name || e.target_name || t('admin.external');
         const targetGroup = e.target_group || '—';
         
@@ -963,16 +975,17 @@ async function exportExcel() {
           if (scores.length) {
             const avg = scores.reduce((a, b) => a + b, 0) / scores.length;
             avgScores[c.id] = avg;
+            if (!c.active) return;
             totalSum += avg;
             maxPossible += c.max_score;
           }
         });
-        const overallPercent = maxPossible > 0 ? (totalSum / maxPossible) * 100 : 0;
+        const overallPercent = maxPossible > 0 ? (totalSum / maxPossible) * 100 : null;
         
         return [
           idx + 1, data.name, data.group,
           ...eventCriteria.map(c => avgScores[c.id] !== undefined ? avgScores[c.id].toFixed(1) : ''),
-          overallPercent.toFixed(1) + '%', data.raters.size
+          overallPercent === null ? '' : overallPercent.toFixed(1) + '%', data.raters.size
         ];
       });
       

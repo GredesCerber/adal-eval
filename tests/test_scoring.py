@@ -28,6 +28,90 @@ def test_second_evaluation_updates_the_first(client, api, room):
     assert len(api.evaluations()) == 1
 
 
+def rate_with(client, rater, target, event, scores: dict):
+    return client.post(
+        f"/api/students/{target['id']}/evaluate", headers=rater["headers"],
+        json={"event_id": event["id"], "scores": [{"criterion_id": c, "score": s} for c, s in scores.items()]},
+    )
+
+
+def stored_scores(api) -> dict:
+    assert len(api.evaluations()) == 1
+    return {s["criterion_id"]: s["score"] for s in api.evaluations()[0]["scores"]}
+
+
+def test_a_criterion_set_to_not_rated_loses_its_score(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    assert rate_with(client, room["alice"], room["bob"], room["event"], {quality: None, teamwork: 8}).status_code == 200
+
+    row = results(client, room["alice"], event_id=room["event"]["id"])["Bob Example"]
+    assert row["criteria"] == {"Quality": None, "Teamwork": 8.0}
+    history = client.get(f"/api/students/{room['bob']['id']}/evaluations", headers=room["alice"]["headers"]).json()
+    assert [(s["criterion_id"], s["score"]) for s in history[0]["scores"]] == [(teamwork, 8.0)]
+
+
+def test_a_criterion_left_out_of_an_update_keeps_its_score(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    # Lowered below the stored score: the form shows no choice for it and sends nothing.
+    api.admin("PATCH", f"/api/admin/criteria/{quality}", json={"max_score": 2})
+    assert rate_with(client, room["alice"], room["bob"], room["event"], {teamwork: 8}).status_code == 200
+    assert stored_scores(api) == {quality: 3.0, teamwork: 8.0}
+
+
+def test_a_criterion_switched_on_again_keeps_its_score(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    # The form was opened while the criterion was off, and saved after it was switched on again.
+    api.admin("PATCH", f"/api/admin/criteria/{quality}", json={"active": False})
+    api.admin("PATCH", f"/api/admin/criteria/{quality}", json={"active": True})
+    assert rate_with(client, room["alice"], room["bob"], room["event"], {teamwork: 8}).status_code == 200
+    assert stored_scores(api) == {quality: 3.0, teamwork: 8.0}
+
+
+def test_an_earlier_rating_by_name_keeps_the_scores_that_are_not_sent(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    carol = api.register("carol", "Carol Example")
+    assert api.evaluate_name(room["alice"], "Carol Example", room["event"], 4).status_code == 200
+    api.join(room["event"], carol)
+    # The form of the account does not show the rating by name.
+    assert rate_with(client, room["alice"], carol, room["event"], {teamwork: 9}).status_code == 200
+    assert stored_scores(api) == {quality: 4.0, teamwork: 9.0}
+
+
+def test_not_rated_works_for_a_typed_name_too(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate_name(room["alice"], "Guest Speaker", room["event"], 4)
+    r = client.post(f"/api/events/{room['event']['id']}/evaluate", headers=room["alice"]["headers"],
+                    json={"target_name": "Guest Speaker", "scores": [{"criterion_id": quality, "score": None},
+                                                                     {"criterion_id": teamwork, "score": 9}]})
+    assert r.status_code == 200
+    assert stored_scores(api) == {teamwork: 9.0}
+
+
+def test_a_rating_needs_at_least_one_score(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    r = rate_with(client, room["alice"], room["bob"], room["event"], {quality: None, teamwork: None})
+    assert (r.status_code, r.json()["code"]) == (400, "no_scores")
+    r = client.post(f"/api/students/{room['bob']['id']}/evaluate", headers=room["alice"]["headers"],
+                    json={"event_id": room["event"]["id"], "scores": [{"criterion_id": quality}]})
+    assert r.status_code == 422  # "no score" has to be said, not implied
+    assert stored_scores(api) == {quality: 3.0, teamwork: 3.0}
+
+
+def test_updating_a_rating_keeps_the_scores_of_switched_off_criteria(api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    api.admin("PATCH", f"/api/admin/criteria/{quality}", json={"active": False})
+    without_quality = {"id": room["event"]["id"], "criteria": [teamwork]}
+    assert api.evaluate(room["alice"], room["bob"], without_quality, 8).status_code == 200
+
+    scores = {s["criterion_id"]: s["score"] for s in api.evaluations()[0]["scores"]}
+    assert scores == {quality: 3.0, teamwork: 8.0}
+
+
 def test_score_limits(client, api, room):
     assert api.evaluate(room["alice"], room["bob"], room["event"], 11).status_code == 400
     assert api.evaluate(room["alice"], room["bob"], room["event"], -1).status_code == 422
