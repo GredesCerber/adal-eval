@@ -14,7 +14,7 @@ from ..errors import fail
 from ..deps import get_current_user, require_admin
 from ..joincode import new_code, normalize_code, valid_code
 from ..limiter import clear, register_attempt
-from ..models import Criterion, Event, EventParticipant, User
+from ..models import Criterion, EvaluationScore, Event, EventParticipant, User
 from ..schemas import (
     CriterionCreate,
     CriterionPublic,
@@ -381,6 +381,9 @@ def admin_delete_event(
         raise fail("event_not_found")
     
     before = {"name": event.name}
+    # Scores without a rating are out of reach of the cascade and would keep the criteria from being deleted.
+    criteria = db.query(Criterion.id).filter(Criterion.event_id == event_id)
+    db.query(EvaluationScore).filter(EvaluationScore.criterion_id.in_(criteria.scalar_subquery())).delete(synchronize_session=False)
     db.delete(event)
     write_audit(
         db,

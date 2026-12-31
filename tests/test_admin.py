@@ -55,6 +55,23 @@ def test_purge_is_limited_to_the_selected_event(api, room, db):
     assert db.query(EvaluationScore).count() == 1
 
 
+def test_an_event_with_leftover_scores_can_be_deleted(api, room, db):
+    """Older versions could leave scores whose rating or criterion is gone."""
+    second = api.event("Second event", ("Design",))
+    api.join(second, room["alice"], room["bob"])
+    api.evaluate(room["alice"], room["bob"], room["event"])
+    api.evaluate(room["alice"], room["bob"], second)
+    rating = api.evaluations(event_id=room["event"]["id"])[0]["id"]
+    db.add_all([EvaluationScore(evaluation_id=9999, criterion_id=room["event"]["criteria"][0], score=1),
+                EvaluationScore(evaluation_id=rating, criterion_id=9999, score=1)])
+    db.commit()
+
+    r = api.admin("DELETE", f"/api/admin/events/{room['event']['id']}")
+    assert (r.status_code, r.json()) == (200, {"ok": True})
+    assert [s.criterion_id for s in db.query(EvaluationScore)] == second["criteria"]
+    assert len(api.evaluations()) == 1
+
+
 def test_delete_by_rater_removes_the_scores_too(api, room, db):
     api.evaluate(room["alice"], room["bob"], room["event"])
     url = f"/api/admin/evaluations/by-rater/{room['alice']['id']}/target/{room['bob']['id']}"
