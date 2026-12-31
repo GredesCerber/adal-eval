@@ -8,13 +8,13 @@ A finished product for a reviewer: three languages, clear UI on a phone, and the
 ## In progress
 PR #2 (languages, UI, results by account, sign-in limit, score visibility), PR #3 (join codes), PR #4 (names and ratings only for people who share an event), PR #5 (codes for older active events), PR #6 (a code for an event that comes back from the archive) and PR #7 (PyJWT replaces python-jose) are merged. Nothing was deployed.
 
-In a draft PR, waiting for the owner's review: fixes for issues #8, #9, #10 and most of #12, each with a regression test. `python -m pytest` passes; the pages were not opened in a browser.
-- #8: a criterion set to "Not rated" loses its earlier score (ratings of accounts; a rating typed by name still only adds or replaces scores, because its form does not show the earlier ones).
+In a draft PR, waiting for the owner's review: fixes for issues #8, #10, part of #9 and most of #12, each with a regression test. `python -m pytest` passes; the pages were not opened in a browser.
+- #8: a criterion set to "Not rated" loses its earlier score: the form sends `null` for it. A criterion that is not in the request keeps its score. A rating typed by name still only adds or replaces scores in the interface, because its form does not show the earlier ones.
 - #9: "Average %" in the admin report and its export counts active criteria only.
 - #10: the admin report shows one person for all spellings of a typed name.
-- #12: an admin password in any alphabet, no disabled accounts in the students' participant list, a fuller question before deleting a user, no unused filters on `GET /api/admin/evaluations`, no HTTP 500 on a double "Join".
+- #12: an admin password in any alphabet, no disabled accounts in the students' participant list and a fitting answer when such a name is typed, a fuller question before deleting a user, no unused filters on `GET /api/admin/evaluations`, no HTTP 500 on a double "Join".
 
-Still open: #11 (a real `.xlsx` from the "Excel" button; `tests/test_frontend.py` pins the current text file) and, from #12, what happens to higher scores when the maximum of a criterion is lowered.
+Still open: #9, whether the two tables should treat unrated criteria the same way (the admin report divides by the maximum of the rated criteria, the students' results count an unrated one as nothing, so partly rated people can rank differently); #11 (a real `.xlsx` from the "Excel" button; `tests/test_frontend.py` pins the current text file) and, from #12, what happens to higher scores when the maximum of a criterion is lowered.
 
 UX problems found in the old interface, by weight, all addressed in PR #2: Russian only; wide tables scrolled sideways on phones; rating meant typing numbers into small fields with no field errors; emoji as the only label of admin actions; blue button and muted text contrast below AA; dialogs without keyboard handling; no loading, empty or retry states.
 
@@ -66,6 +66,6 @@ Left: a native speaker has not checked the Kazakh; admin delete and password res
 - If `scripts/init_db.py` was ever run there, change or disable the demo accounts: their password is public.
 
 ## Next steps
-1. Owner reviews the draft PR with the fixes above and decides on #11 and on lowering a maximum (#12).
+1. Owner reviews the draft PR with the fixes above and decides on unrated criteria (#9), on #11 and on lowering a maximum (#12).
 2. Re-record the admin screenshots: the event list has a new "Join code" column.
 3. A native speaker reads `frontend/i18n/kk.json`.
