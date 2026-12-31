@@ -4,6 +4,8 @@ import io
 import csv
 import datetime as dt
 import json
+from functools import reduce
+from operator import add
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -440,7 +442,7 @@ def admin_export_evaluations_xlsx(
         ws.append(
             [
                 safe_cell(s.evaluation.target.full_name if s.evaluation.target else s.evaluation.target_name),
-                safe_cell(s.evaluation.rater.full_name),
+                safe_cell(s.evaluation.rater.full_name if s.evaluation.rater else "—"),
                 safe_cell(s.criterion.name),
                 float(s.score),
                 float(s.criterion.max_score),
@@ -510,7 +512,7 @@ def admin_export_evaluations_table(
             ws.append([
                 safe_cell((ev.target.full_name if ev.target else ev.target_name) or "—"),
                 safe_cell((ev.target.group if ev.target else None) or "—"),
-                safe_cell(ev.rater.full_name),
+                safe_cell(ev.rater.full_name if ev.rater else "—"),
                 *[scores.get(c.id) for c in criteria],
                 safe_cell(ev.comment or ""),
                 ev.created_at,
@@ -537,9 +539,14 @@ def _report_rows(evaluations: list[Evaluation], criteria: list[Criterion]) -> li
         for s in ev.scores:
             person["scores"].setdefault(s.criterion_id, []).append(float(s.score))
 
+    def total(values):
+        # Not sum(): it rounds differently from the page, which would change the order of equal averages.
+        return reduce(add, values, 0)
+
     rows = []
-    for person in people.values():
-        means = {cid: sum(values) / len(values) for cid, values in person["scores"].items()}
+    # On equal averages the page lists accounts by id, then typed names in the order they come.
+    for _, person in sorted(people.items(), key=lambda item: item[0] if isinstance(item[0], int) else float("inf")):
+        means = {cid: total(values) / len(values) for cid, values in person["scores"].items()}
         # A switched-off criterion is shown but not counted, as in the students' results.
         counted = [c for c in criteria if c.active and c.id in means]
         maximum = sum(float(c.max_score) for c in counted)
@@ -547,7 +554,7 @@ def _report_rows(evaluations: list[Evaluation], criteria: list[Criterion]) -> li
             "name": person["name"],
             "group": person["group"],
             "means": means,
-            "average": sum(means[c.id] for c in counted) / maximum if maximum > 0 else None,
+            "average": total(means[c.id] for c in counted) / maximum if maximum > 0 else None,
             "raters": len(person["raters"]),
         })
     rows.sort(key=lambda row: -1 if row["average"] is None else row["average"], reverse=True)
@@ -622,7 +629,7 @@ def admin_export_evaluations_csv(
 
         writer.writerow([
             safe_cell(s.evaluation.target.full_name if s.evaluation.target else s.evaluation.target_name),
-            safe_cell(s.evaluation.rater.full_name),
+            safe_cell(s.evaluation.rater.full_name if s.evaluation.rater else "—"),
             safe_cell(s.criterion.name),
             float(s.score),
             float(s.criterion.max_score),

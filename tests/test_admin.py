@@ -8,7 +8,7 @@ import zipfile
 import pytest
 from openpyxl import load_workbook
 
-from backend.models import EvaluationScore
+from backend.models import EvaluationScore, User
 
 
 def audit(api) -> list:
@@ -153,6 +153,15 @@ def test_control_characters_do_not_break_the_exports(client, api, room):
     assert r.status_code == 200
     assert export_rows(api, "xlsx")[0][0] == "GuestSpeaker"
     assert client.get("/api/results/export/xlsx", headers=room["alice"]["headers"]).status_code == 200
+
+
+def test_the_exports_show_a_dash_when_the_author_of_a_rating_is_gone(api, room, db):
+    api.evaluate(room["alice"], room["bob"], room["event"])
+    db.query(User).filter_by(id=room["alice"]["id"]).delete()
+    db.commit()
+    assert event_table(api, room["event"])["C2"].value == "\u2014"
+    for kind in ("csv", "xlsx"):
+        assert export_rows(api, kind)[0][1] == "\u2014", kind
 
 
 def test_the_rating_list_declares_only_the_filters_it_applies(client):
