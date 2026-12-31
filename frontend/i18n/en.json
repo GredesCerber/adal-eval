@@ -187,7 +187,7 @@
  "admin.confirmDeleteRating": "Delete the rating?",
  "admin.confirmPurge": "Delete ALL ratings of this event? This cannot be undone.",
  "admin.purged": "All ratings deleted",
- "admin.nothingToExport": "There is nothing to export",
+ "error.nothing_to_export": "There is nothing to export",
  "admin.exported": "Export finished",
  "field.nickname": "Nickname",
  "field.password": "Password",

@@ -33,6 +33,7 @@ ERRORS: dict[str, tuple[int, str]] = {
     "no_scores": (400, "Enter at least one score"),
     "criterion_unavailable": (400, "Criterion not found or switched off"),
     "score_too_high": (400, "The score for '{criterion}' is above the maximum ({max})"),
+    "nothing_to_export": (404, "There is nothing to export"),
     "no_criteria": (400, "There are no active criteria"),
     "self_rating": (400, "You cannot rate yourself"),
     "not_a_participant": (400, "This student has not joined the event"),

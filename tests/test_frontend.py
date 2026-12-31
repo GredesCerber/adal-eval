@@ -36,19 +36,28 @@ def test_report_view_escapes_external_participant_names(tmp_path):
     assert "&quot; onmouseover=" in html
 
 
-def test_client_export_neutralises_spreadsheet_formulas(tmp_path):
-    csv_text = run_js(tmp_path, "admin.js", """
-        currentEventId = 1;
-        adminReq = async (path) => path.includes('criteria')
-          ? [{ id: 1, name: '=cmd', max_score: 10 }]
-          : [{ id: 1, target_name: '=1+1', rater_full_name: '@SUM(A1)', comment: '-2+3',
-               created_at: '2030-01-01T00:00:00', scores: [{ criterion_id: 1, score: 5 }] }];
+def test_the_excel_button_saves_the_workbook_of_the_server(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        currentEventId = 7;
+        const workbook = { size: 1 };
+        const seen = { paths: [], names: [], same: [], messages: [] };
+        const type = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+        fetch = async (path) => { seen.paths.push(path); return { ok: true, headers: { get: () => type }, blob: async () => workbook }; };
+        URL.createObjectURL = (file) => { seen.same.push(file === workbook); return 'blob:test'; };
+        document.body.appendChild = (link) => seen.names.push(link.download);
+        toast = (text) => seen.messages.push(text);
         await exportExcel();
-        return blobs[0];
+        evalsViewMode = 'report';
+        await exportExcel();
+        const refusal = { code: 'nothing_to_export', detail: 'x' };
+        fetch = async () => ({ ok: false, status: 404, headers: { get: () => 'application/json' }, json: async () => refusal });
+        await exportExcel();
+        return seen;
     """)
-    for dangerous in ('"=1+1"', '"@SUM(A1)"', '"-2+3"', ";=cmd"):
-        assert dangerous not in csv_text
-    assert "\"'=1+1\"" in csv_text
+    assert seen["paths"] == [f"/api/admin/evaluations/export/table?event_id=7&view={view}&lang=en" for view in ("detail", "report")]
+    assert seen["names"] == ["ratings_event_7.xlsx", "report_event_7.xlsx"]
+    assert seen["same"] == [True, True]
+    assert seen["messages"] == ["Export finished", "Export finished", "There is nothing to export"]
 
 
 def test_admin_lists_are_not_cut_at_the_default_page_size(tmp_path):
@@ -266,19 +275,16 @@ def test_the_report_average_leaves_out_switched_off_criteria(tmp_path):
         const ratings = [rating(1, 'First', { 1: 6, 2: 10 }), rating(2, 'Second', { 1: 8, 2: 1 }), rating(3, 'Third', { 2: 10 })];
         adminReq = async (path) => path.includes('criteria') ? criteria : ratings;
         await loadEvals();
-        await exportExcel();
         const rows = qs('#evalsBody').innerHTML.split('</tr>').slice(0, 3)
           .map(row => row.replace(/<[^>]*>/g, ' ').trim().split(/\\s+/));
-        return { rows, csv: blobs[0] };
+        return rows;
     """)
     # number, name, group, both criteria, average, raters
-    assert seen["rows"] == [
+    assert seen == [
         ["1", "Second", "G", "8.0", "1.0", "80.0%", "1"],
         ["2", "First", "G", "6.0", "10.0", "60.0%", "1"],
         ["3", "Third", "G", "—", "10.0", "—", "1"],
     ]
-    for line in ('"First";"G";"6.0";"10.0";"60.0%"', '"Second";"G";"8.0";"1.0";"80.0%"', '"Third";"G";"";"10.0";""'):
-        assert line in seen["csv"], line
 
 
 def test_the_report_groups_the_spellings_of_one_name(tmp_path):
@@ -294,15 +300,13 @@ def test_the_report_groups_the_spellings_of_one_name(tmp_path):
         const rows = () => qs('#evalsBody').innerHTML.split('</tr>').slice(0, -1).map(row => row.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim());
         await loadEvals();
         const report = rows();
-        await exportExcel();
         // "Details" of the row searches for its name in the list of single ratings.
         evalsViewMode = 'detail';
         qs('#evalQ').value = 'guest  speaker';
         await loadEvals();
-        return { report, csv: blobs[0].split('\\n').length - 1, details: rows().length };
+        return { report, details: rows().length };
     """)
     assert seen["report"] == ["1 guest speaker — 7.0 70.0% 2", "2 Another Guest — 5.0 50.0% 1"]
-    assert seen["csv"] == 2
     assert seen["details"] == 2
 
 

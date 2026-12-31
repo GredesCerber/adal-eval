@@ -29,7 +29,6 @@ const sandbox = {
   elements,
   qsStub: qs,
   requests: [],
-  blobs: [],
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   window: { matchMedia: () => ({ matches: false }) },
@@ -43,7 +42,6 @@ const sandbox = {
   confirm: () => true, prompt: () => null,
   fetch: async () => ({ ok: true, headers: { get: () => 'application/json' }, json: async () => [] }),
 };
-sandbox.Blob = class { constructor(parts) { sandbox.blobs.push(parts.join('')); } };
 vm.createContext(sandbox);
 
 const read = (name) => readFileSync(new URL(`../../frontend/js/${name}`, import.meta.url), 'utf8');

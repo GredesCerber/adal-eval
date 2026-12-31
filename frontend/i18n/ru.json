@@ -199,7 +199,7 @@
  "admin.confirmDeleteRating": "Удалить оценку?",
  "admin.confirmPurge": "Удалить ВСЕ оценки этого события? Это действие необратимо.",
  "admin.purged": "Все оценки удалены",
- "admin.nothingToExport": "Нет данных для экспорта",
+ "error.nothing_to_export": "Нет данных для экспорта",
  "admin.exported": "Экспорт завершён",
  "field.nickname": "Никнейм",
  "field.password": "Пароль",

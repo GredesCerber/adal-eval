@@ -187,7 +187,7 @@
  "admin.confirmDeleteRating": "Бағаны жоясыз ба?",
  "admin.confirmPurge": "Осы іс-шараның БАРЛЫҚ бағаларын жоясыз ба? Бұл әрекетті қайтару мүмкін емес.",
  "admin.purged": "Барлық баға жойылды",
- "admin.nothingToExport": "Экспорттайтын дерек жоқ",
+ "error.nothing_to_export": "Экспорттайтын дерек жоқ",
  "admin.exported": "Экспорт аяқталды",
  "field.nickname": "Лақап ат",
  "field.password": "Құпиясөз",

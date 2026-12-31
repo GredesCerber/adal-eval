@@ -37,7 +37,9 @@ export async function api(path, { method = 'GET', body = null, headers = {}, aut
 
   const ct = res.headers.get('content-type') || '';
   const isJson = ct.includes('application/json');
-  const data = isJson ? await res.json().catch(() => null) : await res.text().catch(() => '');
+  const data = isJson ? await res.json().catch(() => null)
+    : ct.includes('spreadsheetml') ? await res.blob()
+    : await res.text().catch(() => '');
 
   if (!res.ok) {
     const error = new Error(formatApiError(data, res.status));
