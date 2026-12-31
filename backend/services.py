@@ -83,6 +83,8 @@ def evaluation_to_dict(e: Evaluation, *, stats: dict[int, Stat]) -> dict:
 
     out_scores: list[dict] = []
     for s in e.scores:
+        if s.criterion is None:  # left over from a criterion that an earlier version deleted
+            continue
         stat = stats.get(int(s.criterion_id))
         z = zscore(float(s.score), stat) if stat else None
         is_anomaly = bool(stat and stat.n >= min_n and z is not None and abs(z) >= z_thresh)

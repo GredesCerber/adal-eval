@@ -473,11 +473,11 @@ def student_evaluations(
     if event_id is None:
         evals_q = evals_q.filter(Evaluation.target_id == target_id)
     else:
-        # The reader's own rating by name is listed too: a new rating of this account replaces it.
-        evals_q = evals_q.filter(
-            Evaluation.event_id == event_id,
-            or_(Evaluation.target_id == target_id, and_(Evaluation.rater_id == current.id, _same_rating(db, target, event_id))),
-        )
+        shown = Evaluation.target_id == target_id
+        if _is_participant(db, event_id, target_id):
+            # The reader's own rating by name is listed too: a new rating of this participant replaces it.
+            shown = or_(shown, and_(Evaluation.rater_id == current.id, _same_rating(db, target, event_id)))
+        evals_q = evals_q.filter(Evaluation.event_id == event_id, shown)
     return _latest_per_rater(evals_q, stats)
 
 

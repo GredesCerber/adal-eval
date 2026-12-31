@@ -148,6 +148,16 @@ def test_the_ratings_of_a_typed_name_can_be_read_before_changing_them(client, ap
     assert forms(client, api.register("stranger"), room["event"], "Guest Speaker") == {}
 
 
+def test_a_score_left_from_a_deleted_criterion_does_not_break_the_form_of_a_name(client, api, room, db):
+    from backend.models import Evaluation, EvaluationScore
+
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate_name(room["alice"], "Guest Speaker", room["event"], 4)
+    db.add(EvaluationScore(evaluation_id=db.query(Evaluation.id).scalar(), criterion_id=9999, score=1))
+    db.commit()
+    assert forms(client, room["alice"], room["event"], "Guest Speaker") == {room["alice"]["id"]: ("", {quality: 4.0, teamwork: 4.0})}
+
+
 def test_the_form_of_an_account_opens_with_the_rating_that_saving_it_changes(client, api, room):
     carol = api.register("carol", "Carol Example")
     api.evaluate_name(room["alice"], "Carol Example", room["event"], 4, comment="Good questions")
@@ -161,6 +171,10 @@ def test_the_form_of_an_account_opens_with_the_rating_that_saving_it_changes(cli
     # Only the reader's own rating by name: saving takes that one over.
     assert shown(room["alice"]) == [(room["alice"]["id"], "Good questions", [4.0, 4.0])]
     assert shown(carol) == []
+    # The rating by name belongs to the participant, not to another account of the same name.
+    outside = api.register("outside", "Carol Example")
+    r = client.get(f"/api/students/{outside['id']}/evaluations", headers=room["alice"]["headers"], params={"event_id": room["event"]["id"]})
+    assert r.json() == []
     # With two participants of this name saving makes a new rating, so the form starts empty.
     api.join(room["event"], api.register("namesake", "Carol Example"))
     assert shown(room["alice"]) == []
