@@ -28,6 +28,29 @@ def test_second_evaluation_updates_the_first(client, api, room):
     assert len(api.evaluations()) == 1
 
 
+def test_a_criterion_set_to_not_rated_loses_its_score(client, api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    without_quality = {"id": room["event"]["id"], "criteria": [teamwork]}
+    assert api.evaluate(room["alice"], room["bob"], without_quality, 8).status_code == 200
+
+    row = results(client, room["alice"], event_id=room["event"]["id"])["Bob Example"]
+    assert row["criteria"] == {"Quality": None, "Teamwork": 8.0}
+    history = client.get(f"/api/students/{room['bob']['id']}/evaluations", headers=room["alice"]["headers"]).json()
+    assert [(s["criterion_id"], s["score"]) for s in history[0]["scores"]] == [(teamwork, 8.0)]
+
+
+def test_updating_a_rating_keeps_the_scores_of_switched_off_criteria(api, room):
+    quality, teamwork = room["event"]["criteria"]
+    api.evaluate(room["alice"], room["bob"], room["event"], 3)
+    api.admin("PATCH", f"/api/admin/criteria/{quality}", json={"active": False})
+    without_quality = {"id": room["event"]["id"], "criteria": [teamwork]}
+    assert api.evaluate(room["alice"], room["bob"], without_quality, 8).status_code == 200
+
+    scores = {s["criterion_id"]: s["score"] for s in api.evaluations()[0]["scores"]}
+    assert scores == {quality: 3.0, teamwork: 8.0}
+
+
 def test_score_limits(client, api, room):
     assert api.evaluate(room["alice"], room["bob"], room["event"], 11).status_code == 400
     assert api.evaluate(room["alice"], room["bob"], room["event"], -1).status_code == 422

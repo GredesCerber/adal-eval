@@ -562,6 +562,12 @@ def create_evaluation(target_id: int, payload: CreateEvaluationRequest, db: Sess
         else:
             db.add(EvaluationScore(evaluation_id=eval_row.id, criterion_id=cid, score=float(val)))
 
+    # The form sends every rated criterion, so one that is left out was set to "Not rated".
+    # Scores of switched-off criteria are not in the form and stay.
+    for cid, score in existing_scores.items():
+        if cid in active_criteria and cid not in seen:
+            db.delete(score)
+
     db.commit()
     return {"id": eval_row.id, "updated": bool(existing)}
 
