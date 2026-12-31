@@ -14,7 +14,7 @@ from ..config import settings
 from ..database import get_db
 from ..errors import fail
 from ..deps import require_admin
-from ..models import Criterion, Evaluation, EvaluationScore, User, utcnow
+from ..models import Criterion, Evaluation, EvaluationScore, User, normalize_full_name, utcnow
 from ..schemas import (
     AdminEvaluationPatch,
     AdminScorePatch,
@@ -325,6 +325,8 @@ def admin_list_evaluations(
             "target_user_id": ev.target_id,
             "target_full_name": ev.target.full_name if ev.target else None,
             "target_name": ev.target_name,
+            # Groups the spellings of one name, the same way as the students' results.
+            "target_name_normalized": None if ev.target else normalize_full_name(ev.target_name or ""),
             "target_group": target_group,
             "rater_id": ev.rater_id,
             "rater_user_id": ev.rater_id,

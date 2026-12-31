@@ -278,3 +278,28 @@ def test_the_report_average_leaves_out_switched_off_criteria(tmp_path):
     ]
     for line in ('"First";"G";"6.0";"10.0";"60.0%"', '"Second";"G";"8.0";"1.0";"80.0%"', '"Third";"G";"";"10.0";""'):
         assert line in seen["csv"], line
+
+
+def test_the_report_groups_the_spellings_of_one_name(tmp_path):
+    seen = run_js(tmp_path, "admin.js", """
+        currentEventId = 1;
+        evalsViewMode = 'report';
+        const rating = (id, name, normalized, score) => ({ id, target_user_id: null, target_name: name,
+          target_name_normalized: normalized, rater_user_id: id, rater_full_name: `Rater ${id}`,
+          created_at: '2030-01-01T00:00:00', scores: [{ criterion_id: 1, score }] });
+        const ratings = [rating(1, 'guest  speaker', 'guest speaker', 6), rating(2, 'Guest Speaker', 'guest speaker', 8),
+                         rating(3, 'Another Guest', 'another guest', 5)];
+        adminReq = async (path) => path.includes('criteria') ? [{ id: 1, name: 'Quality', max_score: 10, active: true }] : ratings;
+        const rows = () => qs('#evalsBody').innerHTML.split('</tr>').slice(0, -1).map(row => row.replace(/<[^>]*>/g, ' ').replace(/\\s+/g, ' ').trim());
+        await loadEvals();
+        const report = rows();
+        await exportExcel();
+        // "Details" of the row searches for its name in the list of single ratings.
+        evalsViewMode = 'detail';
+        qs('#evalQ').value = 'guest  speaker';
+        await loadEvals();
+        return { report, csv: blobs[0].split('\\n').length - 1, details: rows().length };
+    """)
+    assert seen["report"] == ["1 guest speaker — 7.0 70.0% 2", "2 Another Guest — 5.0 50.0% 1"]
+    assert seen["csv"] == 2
+    assert seen["details"] == 2

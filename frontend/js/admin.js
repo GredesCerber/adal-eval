@@ -648,6 +648,16 @@ async function deleteUser(id) {
 
 // ==================== ОЦЕНКИ ====================
 
+// One person in the report: an account, or a name typed for someone without one, in any spelling.
+function targetKey(e) {
+  return e.target_user_id || `name:${e.target_name_normalized ?? e.target_name ?? ''}`;
+}
+
+// Case and repeated spaces do not matter, as in normalize_full_name on the server.
+function normalizeName(text) {
+  return (text || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 // Получение критериев с кэшированием
 async function getCachedCriteria(eventId) {
   if (!criteriaCache[eventId]) {
@@ -676,7 +686,7 @@ async function loadEvals() {
   status.textContent = '...';
   
   try {
-    const q = qs('#evalQ').value.trim().toLowerCase();
+    const q = normalizeName(qs('#evalQ').value);
     const groupFilter = qs('#evalGroup').value.trim().toLowerCase();
     const params = new URLSearchParams({ event_id: currentEventId, limit: ALL_ROWS });
     
@@ -692,7 +702,7 @@ async function loadEvals() {
       filtered = filtered.filter(e => {
         const targetName = e.target_full_name || e.target_name || '';
         const raterName = e.rater_full_name || '';
-        return targetName.toLowerCase().includes(q) || raterName.toLowerCase().includes(q);
+        return normalizeName(targetName).includes(q) || normalizeName(raterName).includes(q);
       });
     }
     if (groupFilter) {
@@ -767,7 +777,7 @@ function renderEvalsReport(evals, eventCriteria, status, groupFilter = '') {
   const byTarget = {};
   
   evals.forEach(e => {
-    const targetId = e.target_user_id || `name:${e.target_name || ''}`;
+    const targetId = targetKey(e);
     const targetName = e.target_full_name || e.target_name || t('admin.external');
     const targetGroup = e.target_group || '—';
     
@@ -941,7 +951,7 @@ async function exportExcel() {
       // Экспорт в режиме отчёта (агрегированные данные)
       const byTarget = {};
       evals.forEach(e => {
-        const targetId = e.target_user_id || `name:${e.target_name || ''}`;
+        const targetId = targetKey(e);
         const targetName = e.target_full_name || e.target_name || t('admin.external');
         const targetGroup = e.target_group || '—';
         
